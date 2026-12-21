@@ -15,7 +15,7 @@ const WEAPONS = [
   { id: 'axe', name: 'Titan Axe', icon: '🪓', unlock: 8, dmg: 36, reach: 92, kind: 'axe', col: '#ff8a4d', lunge: 90, kb: 480, eg: 1.2, stun: .55, desc: 'Crushing power',
     combo: [{ dur: .52, from: -2.9, to: 1.3, m: 1 }, { dur: .52, from: -2.9, to: 1.3, m: 1.1 }, { dur: .78, from: -3.1, to: 1.6, m: 2.3, fin: 1 }] },
 ];
-const WLEN = { katana: 64, sword: 70, dagger: 32, spear: 98, axe: 78, bow: 0, greatsword: 112, bossaxe: 125 };
+const WLEN = { staff: 70, katana: 64, sword: 70, dagger: 32, spear: 98, axe: 78, bow: 0, greatsword: 112, bossaxe: 125 };
 
 const PAL = {
   hero: { skin: '#f1c9a5', cloth: '#3a5ca8', cloth2: '#22346c', accent: '#22d3ee', boot: '#141c3a', helm: 'hood', hc: '#2c4584', eye: '#aaffff' },
@@ -78,6 +78,12 @@ function drawWeaponShape(c, kind, col, glow, pull) {
       const g = c.createLinearGradient(44 * k, 0, 80 * k, 0); g.addColorStop(0, '#9aa2b4'); g.addColorStop(1, col);
       c.fillStyle = g; c.beginPath(); c.moveTo(46 * k, 0); c.quadraticCurveTo(48 * k, -30 * k, 80 * k, -22 * k); c.quadraticCurveTo(68 * k, -6 * k, 80 * k, 12 * k); c.quadraticCurveTo(50 * k, 16 * k, 46 * k, 0); c.fill();
       c.strokeStyle = 'rgba(255,255,255,.7)'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(80 * k, -22 * k); c.quadraticCurveTo(68 * k, -6 * k, 80 * k, 12 * k); c.stroke();
+      break;
+    }
+    case 'staff': {
+      c.strokeStyle = '#6a4a30'; c.lineWidth = 3.4; c.lineCap = 'round'; c.beginPath(); c.moveTo(-22, 0); c.lineTo(58, 0); c.stroke();
+      c.strokeStyle = '#caa24a'; c.lineWidth = 2; c.beginPath(); c.arc(64, 0, 9, 0.9, TAU - 0.9); c.stroke();
+      const g = c.createRadialGradient(64, 0, 1, 64, 0, 9); g.addColorStop(0, '#fff'); g.addColorStop(1, col); c.fillStyle = g; c.beginPath(); c.arc(64, 0, 6, 0, TAU); c.fill();
       break;
     }
     case 'bow': {

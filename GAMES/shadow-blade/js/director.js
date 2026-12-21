@@ -33,31 +33,35 @@ const Dir = {
   /* enemy health coefficient: steep to level 24, then a gentler endless slope */
   coef: n => (n <= 24 ? 0.12 * (n - 1) : 2.76 + 0.07 * (n - 24)),
   dcoef: n => Math.min(3, n <= 24 ? 0.07 * (n - 1) : 1.61 + 0.03 * (n - 24)),
-  hpMul: n => (1 + Dir.coef(n)) * (1 + 0.08 * Dir.skill()),
-  dmgMul: n => (1 + Dir.dcoef(n)) * (1 + 0.05 * Dir.skill()),
+  hpMul: n => (1 + Dir.coef(n)) * (1 + 0.06 * Dir.skill()),
+  dmgMul: n => (1 + Dir.dcoef(n)) * (1 + 0.04 * Dir.skill()),
   tempo: n => clamp(1 - 0.006 * (n - 1), 0.6, 1),              // deeper = enemies telegraph & recover faster
   speedMul: n => 1 + Math.min(0.4, Math.max(0, n - 24) * 0.005),
-  eliteChance: n => clamp((n - 10) * 0.015 + Dir.skill() * 0.03, 0, 0.45),
-  countBonus: () => Math.round(Dir.skill() / 1.5),
-  healDrop: () => clamp(0.16 - Dir.skill() * 0.03, 0.06, 0.34), // struggling = more healing drops
+  eliteChance: n => clamp((n - 10) * 0.015 + Dir.skill() * 0.02, 0, 0.45),
+  countBonus: () => clamp(Math.round(Dir.skill() / 1.2), -1, 2), // -1 … +2 enemies per fight area
+  healDrop: () => clamp(0.16 - Dir.skill() * 0.03 + (save.rest ? 0.12 : 0), 0.1, 0.34), // after rough levels: more healing drops (enemies are NOT weakened)
   len: n => 66 + Math.min(n, 40) * 5,
   flatMax: n => Math.min(4 + Math.floor(n / 20), 7),
   arenaMax: n => Math.min(8 + Math.floor(n / 15), 12),
   threat: n => (Dir.hpMul(n) + Dir.dmgMul(n)) / 2,
 
-  /* after each level: read the run and nudge the skill rating (-3 … +3) */
+  /* Adaptive rating range: -1 … +2.5  (≈ -6% … +15% enemy health, -4% … +10% damage, -1 … +2 enemies).
+     Struggle lowers it (down to -1), strong play raises it (up to +2.5); after two rough levels in a
+     row the next level also drops extra healing supplies. */
   review({ n, deaths, dmg, maxHp, time }) {
-    let p = 0;
-    if (deaths === 0) p += 1; else p -= Math.min(2, deaths - 0.5);
-    const ratio = dmg / Math.max(1, maxHp);
-    if (ratio < 0.4) p += 0.5; else if (ratio > 1.5) p -= 0.5;
-    const expected = (Dir.len(n) / 300) * 2.2 * 1.8;
-    if (time < expected) p += 0.3; else if (time > expected * 2.5) p -= 0.3;
+    const ratio = dmg / Math.max(1, maxHp), expected = Dir.len(n) * 0.16 * 2.2; // tiles x 48px at ~300px/s, with slack for fights
+    const tooEasy = deaths === 0 && ratio < 0.3 && time < expected;
+    const tooHard = deaths >= 2 || ratio > 1.5;
     const before = Dir.skill();
-    const after = Math.round(clamp((before + p * 0.35) * 0.97, -3, 3) * 100) / 100;
+    let after = before, msg;
+    if (tooHard) { after = before - 0.4; msg = '▼ Rough one — easing the challenge'; }
+    else if (tooEasy) { after = before + 0.25; msg = '▲ Too easy? Raising the challenge'; }
+    else { msg = '● Right on the edge — challenge holds'; }
+    after = Math.round(clamp(after, -1, 2.5) * 100) / 100;
+    save.rough = tooHard ? (save.rough || 0) + 1 : 0;
+    save.rest = save.rough >= 2; if (save.rest) { save.rough = 0; msg += ' · extra healing supplies ahead'; }
     save.skill = after; persist();
-    const d = after - before;
-    return { delta: d, msg: d > 0.05 ? '▲ Director raises the threat' : d < -0.05 ? '▼ Director eases off' : '● Director holds steady' };
+    return { delta: after - before, msg };
   },
 
   /* generate 3 distinct perk offers whose power scales with depth */

@@ -2,7 +2,7 @@
 /* =====================================================================
    ENTITIES — physics, player, enemies, bosses, projectiles, hazards, pickups
    ===================================================================== */
-const GRAV = 2300, MAXFALL = 1150;
+let GRAV = 2300; const MAXFALL = 1150;
 const G = {
   time: 0, enemies: [], arrows: [], pwaves: [], haz: [], pickups: [],
   score: 0, kills: 0, shardsRun: 0, combo: 0, comboT: 0, maxCombo: 0, comboPop: 0, runTime: 0,
@@ -59,11 +59,11 @@ const standable = (px, py) => { const t = T(Math.floor(px / TILE), Math.floor(py
 /* ---------------- stats ---------------- */
 const maxHpNow = () => Math.round((100 + 20 * save.up.hp) * (1 + pk('hp') / 100));
 const maxEnNow = () => 100 + 10 * save.up.eng + pk('maxEn');
-const spdMul = () => Math.min(1.9, (1 + 0.06 * save.up.spd) * (1 + pk('spd') / 100));
+const spdMul = () => Math.min(1.9, (1 + 0.06 * save.up.spd) * (1 + pk('spd') / 100)) * ((pl.stat && pl.stat.freeze > 0) ? 0.55 : 1);
 const guardTotal = () => Math.min(0.8, 0.04 * save.up.grd + pk('guard') / 100);
 function playerDamage(mult) {
   const W = WEAPONS[pl.weapon], crit = Math.random() < Math.min(0.8, 0.08 + pk('crit') / 100);
-  return { dmg: W.dmg * (1 + 0.12 * save.up.atk) * (1 + pk('atk') / 100) * (1 + Math.min(G.combo, 30) * 0.012) * mult * (crit ? 1.6 : 1), crit };
+  return { dmg: W.dmg * (1 + 0.12 * save.up.atk) * (1 + pk('atk') / 100) * (1 + wmInfo(pl.weapon).dmg) * (1 + Math.min(G.combo, 30) * 0.012) * mult * (crit ? 1.6 : 1), crit };
 }
 
 /* ---------------- player ---------------- */
@@ -112,13 +112,18 @@ function allEnemiesHit(x0, x1, y0, y1, fn) {
   }
 }
 function doPlayerHits(st) {
-  const p = pl, W = WEAPONS[p.weapon];
-  const x0 = p.face > 0 ? p.x - 8 : p.x - W.reach, x1 = p.face > 0 ? p.x + W.reach : p.x + 8;
+  const p = pl, W = WEAPONS[p.weapon], M = wmInfo(p.weapon), reach = W.reach * (1 + M.reach);
+  const x0 = p.face > 0 ? p.x - 8 : p.x - reach, x1 = p.face > 0 ? p.x + reach : p.x + 8;
   allEnemiesHit(x0, x1, p.y - p.h - 16, p.y + 14, e => {
     if (p.hitSet.has(e)) return; p.hitSet.add(e);
     const d = playerDamage(st.m), fin = !!st.fin;
     damageEnemy(e, d.dmg, { dir: p.face, kb: W.kb * (fin ? 1.7 : 1), stun: W.stun * (fin ? 1.6 : 1), heavy: fin, col: W.col, crit: d.crit, eg: W.eg });
-    if (fin) { addRing(e.x, e.y - e.h / 2, 70, W.col, 0.35, 5); }
+    if (M.steal && !p.dead) p.hp = Math.min(p.maxHp, p.hp + d.dmg * M.steal);
+    if (M.elem && !e.dead && Math.random() < M.chance * (fin ? 1.6 : 1)) applyStatus(e, M.elem, M.elem === 'stun' ? 1.0 : 3);
+    if (fin) {
+      addRing(e.x, e.y - e.h / 2, 70, W.col, 0.35, 5);
+      if (M.fin) { addRing(e.x, e.y - 10, 120, W.col, 0.45, 6); allEnemiesHit(e.x - 120, e.x + 120, e.y - e.h - 40, e.y + 20, o => { if (o === e || p.hitSet.has(o)) return; p.hitSet.add(o); damageEnemy(o, d.dmg * 0.7, { dir: o.x >= e.x ? 1 : -1, kb: 260, stun: 0.4, col: W.col, eg: 0.3 }); }); }
+    }
   });
 }
 
@@ -128,22 +133,23 @@ function updatePlayer(dt) {
   p.inv -= dt; p.dodgeCD -= dt; p.lock -= dt; p.comboReset -= dt; p.slideCD -= dt;
   if (G.comboT > 0) { G.comboT -= dt; if (G.comboT <= 0) G.combo = 0; }
   const W = WEAPONS[p.weapon];
-  const mx = (dn('right') ? 1 : 0) - (dn('left') ? 1 : 0), spd = 300 * spdMul();
-  if (pr('jump')) p.jumpBuf = 0.14; else p.jumpBuf -= dt;
-  const jumpHeld = dn('jump');
+  const stunned = p.stunT > 0;
+  const mx = stunned ? 0 : (dn('right') ? 1 : 0) - (dn('left') ? 1 : 0), spd = 300 * spdMul();
+  if (pr('jump') && !stunned) p.jumpBuf = 0.14; else p.jumpBuf -= dt;
+  const jumpHeld = dn('jump') && !stunned;
   if (p.onGround) { p.coyote = 0.1; p.jumps = 0; p.airDodge = false; } else { p.coyote -= dt; if (p.coyote <= 0 && p.jumps === 0) p.jumps = 1; }
   p.noGrav = false; p.climbing = false; p.wallSlide = false;
 
   /* ----- action starts ----- */
   const act = p.act;
-  if (pr('dodge') && p.dodgeCD <= 0 && act !== 'dodge' && act !== 'hurt' && act !== 'whirl' && act !== 'wave' && act !== 'ult' && !(p.airDodge && !p.onGround)) {
+  if (!stunned && pr('dodge') && p.dodgeCD <= 0 && act !== 'dodge' && act !== 'hurt' && act !== 'whirl' && act !== 'wave' && act !== 'ult' && !(p.airDodge && !p.onGround)) {
     if (act !== 'attack' || p.actT / W.combo[p.comboStep].dur > 0.3) startDodge(mx);
   }
-  if (pr('sp1')) trySpecial(1); if (pr('sp2')) trySpecial(2); if (pr('sp3')) trySpecial(3);
-  if (pr('atk')) {
+  if (!stunned) { if (pr('sp1')) trySpecial(1); if (pr('sp2')) trySpecial(2); if (pr('sp3')) trySpecial(3); if (pr('hook')) tryHook(); if (pr('throw')) throwKunai(); }
+  if (pr('atk') && !stunned) {
     if (p.act === '' || p.act === 'block') startAttack(); else if (p.act === 'slide') { if (endSlideIfPossible()) { p.act = ''; startAttack(); } } else if (p.act === 'attack') p.atkBuf = true;
   }
-  if (p.act === '' && p.onGround && dn('blk')) { p.act = 'block'; p.blockT = 0; p.actT = 0; }
+  if (p.act === '' && p.onGround && !stunned && dn('blk')) { p.act = 'block'; p.blockT = 0; p.actT = 0; }
   if (p.act === 'block' && !dn('blk')) p.act = '';
   if (p.act === '' && p.onGround && p.slideCD <= 0 && dn('down') && Math.abs(p.vx) > 140 && mx !== 0) startSlide();
 
@@ -197,9 +203,10 @@ function updatePlayer(dt) {
       else { p.noGrav = false; p.vy = Math.max(p.vy, 1750); addP(p.x, p.y - 30, rnd(-20, 20), -300, 0.35, 8, '#fff', { add: true }); if (p.onGround || p.actT > 1.5) { ultImpact(); p.act = ''; p.inv = 0.3; } }
       break;
     }
+    case 'hook': hookStep(dt, mx); break;
     default: freeMove(dt, mx, spd, jumpHeld);
   }
-  if (p.act !== 'ult') p.noGrav = p.noGrav && p.climbing;
+  if (p.act !== 'ult' && p.act !== 'hook') p.noGrav = p.noGrav && p.climbing;
 
   /* ----- moving platforms ----- */
   if (p.ride) { p.x += p.ride.dx; p.ride = null; }
@@ -227,7 +234,7 @@ function updatePlayer(dt) {
 
 function freeMove(dt, mx, spd, jumpHeld) {
   const p = pl, lockOn = p.lock > 0;
-  if (!lockOn) { const a = (mx === 0 ? (p.onGround ? 3800 : 900) : (p.onGround ? 3400 : 2000)) * dt; p.vx += clamp(mx * spd - p.vx, -a, a); if (mx) p.face = mx; }
+  if (!lockOn) { const a = (mx === 0 ? (p.onGround ? 3800 : 900) : (p.onGround ? 3400 : 2000)) * dt * (p.onGround && iceOn() ? 0.17 : 1); p.vx += clamp(mx * spd - p.vx, -a, a); if (mx) p.face = mx; }
   let wallTile = 0, wd = 0;
   if (mx !== 0 && !lockOn) { wallTile = wallProbe(p, mx); if (p.onGround && !(wallTile === T_CLIMB && dn('climbUp'))) wallTile = 0; if (wallTile) wd = mx; }
   if (wd) {
@@ -453,7 +460,7 @@ function updateArrows(dt) {
     if (Math.random() < 0.5) addP(a.x, a.y, 0, 0, 0.2, 2, a.col, { add: true });
     if (solidAtPx(a.x, a.y)) { a.life = 0; burst(a.x, a.y, '#fff', 4, 150); continue; }
     if (!pl.dead && Math.abs(a.x - pl.x) < pl.w / 2 + 5 && a.y > pl.y - pl.h - 3 && a.y < pl.y + 3) {
-      const r = hurtPlayer(a.dmg, a.x - a.vx * 0.02, { proj: true, kb: 140 }); if (r !== 'miss') a.life = 0;
+      const r = hurtPlayer(a.dmg, a.x - a.vx * 0.02, { proj: true, kb: 140, status: a.status }); if (r !== 'miss') a.life = 0;
     }
   }
   G.arrows = G.arrows.filter(a => a.life > 0);
@@ -473,11 +480,11 @@ const BOSSDEF = [
   { name: 'Inferno Titan Kharn', sub: 'The Burning End', hp: 2300, sc: 2.15, dmg: 28, pal: 'titan', weapon: 'bossaxe', wcol: '#ff9a3c', glow: '#ff5a1a', spd: 85, reach: 185, atks: ['cleave', 'slam', 'charge', 'rain'], p2: ['slam', 'rain', 'summon', 'charge', 'cleave'], wave: 'fire', minion: 'axeman', score: 8000, shards: 90, heavy: true },
 ];
 function makeBoss(n) {
-  const bi = n / 8 - 1, tier = Math.floor(bi / 3), B0 = BOSSDEF[bi % 3], sp = L.bossSpawn, sk = Dir.skill();
+  const bi = n / 8 - 1, NB = BOSSDEF.length, tier = Math.floor(bi / NB), B0 = BOSSDEF[bi % NB], sp = L.bossSpawn, sk = Dir.skill();
   const D = Object.assign({}, B0, { hp: B0.hp * (1 + 0.35 * tier + 0.06 * bi) * (1 + 0.12 * bi) * (1 + 0.06 * sk), dmg: B0.dmg * (1 + 0.1 * bi) * (1 + 0.04 * sk), spd: B0.spd * (1 + 0.04 * Math.min(tier, 6)), name: B0.name + (tier ? ' ' + roman(tier + 1) : ''), shards: B0.shards + 10 * bi, score: B0.score + 1500 * bi });
   if (tier >= 1 && !D.atks.includes('rain')) { D.atks = D.atks.concat('rain'); }
   return { kind: 'enemy', boss: true, type: 'boss', def: D, x: sp.x, y: sp.y, w: Math.round(26 * D.sc), h: Math.round(54 * D.sc), vx: 0, vy: 0, face: -1, onGround: false,
-    hp: D.hp, maxHp: D.hp, dmg: D.dmg, state: 'boss', at: '', t: 0, idle: 1.5, stage: 0, animT: 0, flash: 0, active: false, dead: false, p2: false, vuln: false, alpha: 1, last: '', alert: true };
+    tier, hp: D.hp, maxHp: D.hp, dmg: D.dmg, state: 'boss', at: '', t: 0, idle: 1.5, stage: 0, animT: 0, flash: 0, active: false, dead: false, p2: false, vuln: false, alpha: 1, last: '', alert: true };
 }
 function bossStartFight() {
   const A = L.arena; if (A.active || A.done) return;
@@ -501,7 +508,7 @@ function bossDefeated(e) {
 }
 function bossAtk(e, name) { e.at = name; e.t = 0; e.stage = 0; e.hit = false; e.hit2 = false; e.face = pl.x >= e.x ? 1 : -1; if (name === 'volley' || name === 'tele') e.vx = 0; }
 function bossPick(e) {
-  const D = e.def, list = e.p2 ? D.p2 : D.atks, dx = Math.abs(pl.x - e.x);
+  const D = e.def, list = e.p3 ? D.p2.concat(['rain', 'tele']) : e.p2 ? D.p2 : D.atks, dx = Math.abs(pl.x - e.x);
   let c = list[Math.floor(Math.random() * list.length)];
   if (c === e.last) c = list[Math.floor(Math.random() * list.length)];
   if (dx < D.reach * 1.1 && Math.random() < 0.45 && list.includes('cleave')) c = 'cleave';
@@ -524,7 +531,8 @@ function updateBoss(e, dt) {
   if (e.dead) { e.vx *= 0.9; moveBody(e, dt); if (e.t > 2.5) e.remove = true; if (Math.random() < 0.5) burst(e.x + rnd(-40, 40), e.y - rnd(0, e.h), D.glow, 2, 200); return; }
   if (!e.active) { e.vx = 0; moveBody(e, dt); return; }
   if (!e.p2 && e.hp < e.maxHp * 0.5) { e.p2 = true; Snd.boss(); shakeCam(22); addText(e.x, e.y - e.h - 30, 'ENRAGED!', '#ff5a5a', 28); addRing(e.x, e.y - e.h / 2, 260, D.glow, 0.7, 8); e.at = ''; e.idle = 0.5; e.vuln = false; }
-  const toward = pl.x >= e.x ? 1 : -1, dx = Math.abs(pl.x - e.x), spdM = e.p2 ? 1.3 : 1;
+  if (e.tier >= 1 && !e.p3 && e.p2 && e.hp < e.maxHp * 0.25) { e.p3 = true; Snd.boss(); shakeCam(26); hitStop(0.12); addText(e.x, e.y - e.h - 30, 'FURY!', '#ff2e55', 32); addRing(e.x, e.y - e.h / 2, 320, '#ff2e55', 0.8, 10); FX.flash = 0.5; FX.flashCol = '#ff2e55'; e.at = ''; e.idle = 0.3; e.vuln = false; }
+  const toward = pl.x >= e.x ? 1 : -1, dx = Math.abs(pl.x - e.x), spdM = e.p3 ? 1.5 : e.p2 ? 1.3 : 1;
   switch (e.at) {
     case '':
       e.face = toward; e.vx = dx > D.reach * 0.75 ? toward * D.spd * spdM : 0; e.idle -= dt;
@@ -571,7 +579,7 @@ function updateBoss(e, dt) {
     case 'rain':
       e.vx = 0;
       if (!e.hit && e.t >= 0.4) {
-        e.hit = true; const big = D.wave === 'fire', n = e.p2 ? 11 : 7; Snd.special();
+        e.hit = true; const big = D.wave === 'fire', n = e.p3 ? 15 : e.p2 ? 11 : 7; Snd.special();
         for (let i = 0; i < n; i++) { const x = i < 2 ? pl.x + rnd(-40, 40) : rnd(A.x0 + TILE * 5, A.x1 - TILE * 4); G.haz.push({ t: 'rain', big, x, gy: A.gy * TILE, y: A.gy * TILE - 900, warn: 0.9 + i * 0.12, vy: big ? 760 : 1100, dmg: e.dmg * (big ? 1.0 : 0.6), hit: false }); }
       }
       if (e.t >= 1.1) { e.at = ''; e.idle = 0.8; }
@@ -652,7 +660,7 @@ function updateTraps(dt) {
     if (st === 1 && Math.random() < 0.3) addP(v.x + rnd(-10, 10), v.y - 8, rnd(-20, 20), rnd(-120, -60), 0.4, 3, '#ff9a3c', { add: true });
     if (st === 2) {
       if (Math.random() < 0.8) addP(v.x + rnd(-14, 14), v.y - rnd(10, 150), rnd(-20, 20), rnd(-80, -20), 0.4, rnd(3, 7), '#ffb347', { add: true });
-      if (Math.abs(p.x - v.x) < 22 + p.w / 2 && p.y > v.y - 150 && p.y - p.h < v.y) hurtPlayer(18, v.x, { unblockable: true, kb: 140 });
+      if (Math.abs(p.x - v.x) < 22 + p.w / 2 && p.y > v.y - 150 && p.y - p.h < v.y) hurtPlayer(18, v.x, { unblockable: true, kb: 140, status: ['burn', 3, 0.7] });
     }
   }
   for (const f of L.flags) {
@@ -728,6 +736,7 @@ function drawEnemy(c, e, time) {
   const D = e.def;
   if (!e.dead || e.t < 0.9) drawShadow(c, e.x, e.y, e.w * 0.8);
   let alpha = e.dead ? clamp(1 - (e.t - 0.6) / 0.5, 0, 1) : 1; if (e.boss && e.alpha != null && !e.dead) alpha = e.alpha;
+  if (e.fadeA != null && !e.dead) alpha *= e.fadeA;
   const pose = e.boss ? bossPose(e) : enemyPose(e);
   const wep = e.boss ? (e.at === 'volley' ? 'bow' : D.weapon) : D.weapon;
   const f = { x: e.x, y: e.y, face: e.face, pose, pal: D.pal, sc: .9 * D.sc, weapon: wep, wcol: D.wcol, time: e.animT, flash: e.flash, alpha, shield: D.shield, weapon2: D.weapon2, boss: e.boss, vx: e.vx, vy: e.vy, glow: e.boss ? D.glow : null };

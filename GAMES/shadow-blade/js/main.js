@@ -5,6 +5,7 @@
 const cv = $('cv'), c = cv.getContext('2d');
 let W = 0, H = 0, DPR = 1, SC = 1, VW = 0, VH = 0, vig = null, redVig = null;
 const cam = { x: 0, y: 0 };
+let lowQ = false, fpsAvg = 0.016, slowN = 0, fastN = 0;
 let state = 'menu', last = 0, acc = 0, upgFrom = 'ovMenu', ctrlFrom = 'ovMenu', weather = [], menuT = 0;
 
 function resize() {
@@ -38,7 +39,7 @@ function initWeather() {
 }
 function startLevel(n) {
   Snd.unlock();
-  buildLevel(n);
+  buildLevel(n); setupModifier(n);
   G.n = n; G.enemies = []; G.arrows = []; G.pwaves = []; G.haz = []; G.pickups = []; G.boss = null;
   for (const d of L.enemies) G.enemies.push(makeEnemy(d.type, d.x, d.y, d.b0, d.b1, n));
   for (const p of L.pickups) G.pickups.push(Object.assign({}, p));
@@ -57,7 +58,7 @@ function startLevel(n) {
 function respawn() {
   const cp = G.cp || L.spawn;
   const keepEn = pl.en;
-  resetPlayer(cp.x, cp.y, true); pl.en = keepEn; pl.inv = 1.6;
+  resetPlayer(cp.x, cp.y, true); pl.en = keepEn; pl.inv = 1.6; pl.stat = null; pl.stunT = 0; pl.statImm = 0; if (L.mod && L.mod.id === 'rush') G.rushT = Math.min(G.rushMax, Math.max(G.rushT, 25));
   if (L.isBoss) bossReset();
   G.arrows = []; G.haz = []; G.exit = false; G.deadT = 0; clearFX(); updateCamera(0, true);
   state = 'play'; acc = 0; showOv(null);
@@ -66,7 +67,7 @@ function respawn() {
 }
 function showDeath() {
   state = 'dead'; G.deaths++;
-  $('overWhy').textContent = G.deathWhy === 'FELL' ? 'You fell into the abyss' : (L.isBoss && L.arena.active ? 'The guardian stands victorious' : 'Your journey is not over');
+  $('overWhy').textContent = G.deathWhy === 'FELL' ? 'You fell into the abyss' : G.deathWhy === 'TIME' ? 'The clock ran out' : G.deathWhy === 'BURNED' ? 'Consumed by flames' : (L.isBoss && L.arena.active ? 'The guardian stands victorious' : 'Your journey is not over');
   $('overCp').textContent = G.cp ? 'Respawn at last checkpoint' : 'Respawn at level start';
   showOv('ovOver');
 }
@@ -114,7 +115,7 @@ function renderUpg() {
   }).join('');
   $('wpGrid').innerHTML = WEAPONS.map((w, i) => {
     const un = save.completed >= w.unlock, sel = save.weapon === i;
-    return `<div class="wcard ${sel ? 'sel' : ''} ${un ? '' : 'lock'}"><span class="text-3xl">${un ? w.icon : '🔒'}</span><div class="flex-1 min-w-0"><div class="font-title text-sm tracking-wider" style="color:${w.col}">${w.name}</div><div class="text-xs text-slate-300">${w.desc}</div><div class="text-[11px] text-slate-400 mt-1">DMG ${w.dmg} · REACH ${w.reach}${un ? '' : ' · unlocks after level ' + w.unlock}</div></div><button class="btn btn-sm ${un && !sel ? '' : 'btn-off'}" data-equip="${i}" ${un && !sel ? '' : 'disabled'}>${sel ? 'EQUIPPED' : un ? 'EQUIP' : 'LOCKED'}</button></div>`;
+    return `<div class="wcard ${sel ? 'sel' : ''} ${un ? '' : 'lock'}"><span class="text-3xl">${un ? w.icon : '🔒'}</span><div class="flex-1 min-w-0"><div class="font-title text-sm tracking-wider" style="color:${w.col}">${w.name}</div><div class="text-xs text-slate-300">${w.desc}</div><div class="text-[11px] text-slate-400 mt-1">DMG ${w.dmg} · REACH ${w.reach} · MASTERY ${wmLine(i)}</div><div class="text-[11px] text-amber-300 mt-0.5">${wmPerks(i)}${un ? '' : ' · unlocks after level ' + w.unlock}</div></div><button class="btn btn-sm ${un && !sel ? '' : 'btn-off'}" data-equip="${i}" ${un && !sel ? '' : 'disabled'}>${sel ? 'EQUIPPED' : un ? 'EQUIP' : 'LOCKED'}</button></div>`;
   }).join('');
 }
 function applyUpgradesToPlayer() { if (!pl.maxHp) return; const dh = maxHpNow() - pl.maxHp; pl.maxHp += dh; pl.hp += dh; pl.maxEn = maxEnNow(); pl.weapon = save.weapon; }
@@ -175,9 +176,9 @@ function step(dt) {
   if (FX.hitStop > 0) { FX.hitStop -= dt; updateFX(dt * 0.25); return; }
   G.time += dt; if (!pl.dead && state === 'play') G.runTime += dt;
   updateTraps(dt); updatePlayer(dt);
-  for (const e of G.enemies) { if (!e.boss && !e.dead && Math.abs(e.x - pl.x) > 1600) continue; updateEnemy(e, dt); }
+  for (const e of G.enemies) { if (!e.boss && !e.dead && Math.abs(e.x - pl.x) > 1600) continue; updateEnemy(e, dt * (e.stat && e.stat.freeze > 0 ? (e.boss ? 0.75 : 0.4) : 1)); }
   if (G.enemies.some(e => e.remove)) G.enemies = G.enemies.filter(e => !e.remove);
-  updateArrows(dt); updateHaz(dt); updatePickups(dt); updateFX(dt);
+  updateArrows(dt); updateHaz(dt); updatePickups(dt); updateFX(dt); updateExtras(dt);
   if (G.comboPop > 0) G.comboPop -= dt; if (G.bossIntro > 0) G.bossIntro -= dt;
   if (pl.dead) { G.deadT += dt; if (G.deadT > 1.3 && state === 'play') showDeath(); }
   if (G.exit && state === 'play') completeLevel();
@@ -190,7 +191,9 @@ function switchWeapon(i) {
 /* ---------------- rendering ---------------- */
 function drawWeather(dt, time, front) {
   const th = L.theme, fx = th.fx;
+  let wi = 0;
   for (const w of weather) {
+    if (lowQ && (wi++ & 1)) continue;
     const depth = w.s; if ((depth > 0.7) !== front) continue;
     if (fx === 'snow') { w.y += dt * (0.05 + w.s * 0.08); w.x += Math.sin(time + w.p) * dt * 0.02; }
     else if (fx === 'rain') { w.y += dt * (0.9 + w.s * 0.6); w.x -= dt * 0.12; }
@@ -207,9 +210,12 @@ function drawWeather(dt, time, front) {
     else { c.fillStyle = 'rgba(255,220,170,.25)'; c.fillRect(x, y, 2 + w.s * 3, 1.2); }
   }
 }
-function glow(x, y, r, col, a) {
-  const g = c.createRadialGradient(x, y, 2, x, y, r); g.addColorStop(0, hexA(col, a)); g.addColorStop(1, hexA(col, 0));
-  c.fillStyle = g; c.fillRect(x - r, y - r, r * 2, r * 2);
+const glowCache = new Map();
+function glow(x, y, r, col, a) {            // sprite-cached radial light (no per-frame gradient allocation)
+  const rq = Math.max(10, Math.round(r / 10) * 10), key = col + '|' + rq + '|' + Math.round(a * 50);
+  let s = glowCache.get(key);
+  if (!s) { s = document.createElement('canvas'); s.width = s.height = rq * 2; const g = s.getContext('2d'), gr = g.createRadialGradient(rq, rq, 2, rq, rq, rq); gr.addColorStop(0, hexA(col, a)); gr.addColorStop(1, hexA(col, 0)); g.fillStyle = gr; g.fillRect(0, 0, rq * 2, rq * 2); s.rq = rq; glowCache.set(key, s); }
+  c.drawImage(s, x - s.rq, y - s.rq);
 }
 function drawWorld(time, dt) {
   drawBackground(c, cam, VW, VH, time);
@@ -219,16 +225,16 @@ function drawWorld(time, dt) {
   drawTiles(c, cam, VW, VH, time); drawTraps(c, time, cam, VW, VH);
   for (const e of G.enemies) if (e.dead) drawEnemy(c, e, time);
   for (const e of G.enemies) if (!e.dead && Math.abs(e.x - (cam.x + VW / 2)) < VW) drawEnemy(c, e, time);
-  drawPlayer(c); drawProjectiles(c, time); drawFX(c);
+  drawExtras(c, time); drawPlayer(c); drawProjectiles(c, time); drawFX(c);
   // dynamic lights (additive)
   c.save(); c.globalCompositeOperation = 'lighter';
   glow(pl.x, pl.y - 30, 220, L.theme.accent, 0.16);
-  for (const f of L.flags) if (f.on) glow(f.x, f.y - 50, 130, f.boss ? '#ffd84a' : L.theme.accent, 0.22);
+  if (!lowQ) for (const f of L.flags) if (f.on) glow(f.x, f.y - 50, 130, f.boss ? '#ffd84a' : L.theme.accent, 0.22);
   if (L.portal && L.portal.open) glow(L.portal.x, L.portal.y - 56, 200, L.theme.accent, 0.3);
-  for (const v of L.vents) if (ventState(v, G.time) === 2) glow(v.x, v.y - 70, 150, '#ff8a2a', 0.4);
-  for (const s of L.saws) glow(s.x, s.y, 70, '#ff3355', 0.18);
+  if (!lowQ) for (const v of L.vents) if (ventState(v, G.time) === 2) glow(v.x, v.y - 70, 150, '#ff8a2a', 0.4);
+  if (!lowQ) for (const s of L.saws) glow(s.x, s.y, 70, '#ff3355', 0.18);
   for (const e of G.enemies) if (e.boss && !e.dead && e.active) glow(e.x, e.y - e.h / 2, 260, e.def.glow, 0.12);
-  for (const h of G.haz) if (h.t !== 'quake' && !(h.t === 'rain' && h.warn > 0)) glow(h.x, h.t === 'rain' ? h.y : h.gy - 30, 110, '#ff8a2a', 0.3);
+  if (!lowQ) for (const h of G.haz) if (h.t !== 'quake' && !(h.t === 'rain' && h.warn > 0)) glow(h.x, h.t === 'rain' ? h.y : h.gy - 30, 110, '#ff8a2a', 0.3);
   c.restore();
   c.restore();
   drawWeather(dt, time, true);
@@ -241,7 +247,9 @@ function render(dt) {
   c.restore();
   // screen-space grading
   c.setTransform(DPR, 0, 0, DPR, 0, 0);
+  if (state !== 'menu') drawDarkness(c, W, H, SC, cam);
   c.globalCompositeOperation = 'overlay'; c.fillStyle = L.theme.tint; c.fillRect(0, 0, W, H); c.globalCompositeOperation = 'source-over';
+  if (state !== 'menu' && iceOn()) { c.fillStyle = 'rgba(140,210,255,.12)'; c.fillRect(0, 0, W, H); }
   c.fillStyle = vig; c.fillRect(0, 0, W, H);
   if (state !== 'menu' && pl.hp > 0 && pl.hp / pl.maxHp < 0.3) { c.globalAlpha = 0.5 + 0.5 * Math.sin(time * 6); c.fillStyle = redVig; c.fillRect(0, 0, W, H); c.globalAlpha = 1; }
   if (FX.flash > 0) { c.globalAlpha = Math.min(1, FX.flash); c.fillStyle = FX.flashCol; c.fillRect(0, 0, W, H); c.globalAlpha = 1; }
@@ -283,7 +291,8 @@ function updateHUD() {
   else cb.classList.remove('on');
   const b = G.boss, show = b && L.arena && L.arena.active && !L.arena.done;
   $('bossBar').classList.toggle('on', !!show);
-  if (show) { $('bossName').textContent = b.def.name.toUpperCase(); $('bossSub').textContent = b.p2 ? '— ENRAGED —' : b.def.sub; $('bossFill').style.width = clamp(b.hp / b.maxHp, 0, 1) * 100 + '%'; $('bossGhost').style.width = clamp(b.hp / b.maxHp, 0, 1) * 100 + '%'; $('bossBar').classList.toggle('rage', !!b.p2); }
+  if (show) { $('bossName').textContent = b.def.name.toUpperCase(); $('bossSub').textContent = b.p3 ? '— FURY —' : b.p2 ? '— ENRAGED —' : b.def.sub; $('bossFill').style.width = clamp(b.hp / b.maxHp, 0, 1) * 100 + '%'; $('bossGhost').style.width = clamp(b.hp / b.maxHp, 0, 1) * 100 + '%'; $('bossBar').classList.toggle('rage', !!b.p2); }
+  extraHUD();
   const sig = save.completed + ':' + pl.weapon;
   if (sig !== hudWs) { hudWs = sig; [...$('wslots').children].forEach((el, i) => { const un = save.completed >= WEAPONS[i].unlock; el.classList.toggle('locked', !un); el.classList.toggle('sel', pl.weapon === i); el.querySelector('.wi').textContent = un ? WEAPONS[i].icon : '🔒'; }); }
 }
@@ -300,6 +309,9 @@ document.querySelectorAll('#touch [data-key]').forEach(b => {
 function frame(now) {
   requestAnimationFrame(frame);
   const rdt = Math.min(0.1, (now - last) / 1000); last = now;
+  fpsAvg += (rdt - fpsAvg) * 0.05;               // adaptive quality: drop glow/weather/sky extras on slow devices
+  if (fpsAvg > 0.026) { slowN++; fastN = 0; } else if (fpsAvg < 0.019) { fastN++; slowN = 0; } else slowN = fastN = 0;
+  if (!lowQ && slowN > 120) lowQ = true; else if (lowQ && fastN > 600) lowQ = false;
   if (pr('pause')) { KB.pause.forEach(k => delete Pressed[k]); if (state === 'play') pauseGame(); else if (state === 'paused') resumeGame(); }
   if (state === 'menu' && (Pressed.Enter || Pressed.NumpadEnter)) ACT.play();
   if (state === 'play') for (let i = 0; i < WEAPONS.length; i++) if (Pressed['Digit' + (i + 1)]) { delete Pressed['Digit' + (i + 1)]; switchWeapon(i); }
@@ -312,7 +324,7 @@ function frame(now) {
   } else clearPressed();
   render(rdt);
 }
-window.SB = { G, pl, startLevel, step, get L() { return L; }, get state() { return state; }, cam, respawn, ACT };
+window.SB = { lowQ: () => lowQ, G, pl, startLevel, step, get L() { return L; }, get state() { return state; }, cam, respawn, ACT };
 
 /* ---------------- boot ---------------- */
 buildWslots(); buildMenuScene(); refreshMenu(); showOv('ovMenu');

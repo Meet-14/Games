@@ -56,7 +56,7 @@
     <div class="bar boss"><i id="bossGhost" class="ghost"></i><i id="bossFill" class="bf"></i></div>
   </div>
 
-  <div class="hidden md:block absolute bottom-3 left-4 text-[11px] tracking-wider text-slate-300/70 font-title">LEFT-CLICK ATTACK · RIGHT-CLICK BLOCK · L DODGE · S SLIDE · 1-5 WEAPONS · P PAUSE</div>
+  <div class="hidden md:block absolute bottom-3 left-4 text-[11px] tracking-wider text-slate-300/70 font-title">LEFT-CLICK ATTACK · RIGHT-CLICK BLOCK · L DODGE · T KUNAI · G HOOK · S SLIDE · 1-5 WEAPONS · P PAUSE</div>
 </div>
 
 <div id="toasts"></div>
@@ -70,6 +70,7 @@
   <div class="tpad right-3 bottom-4 grid grid-cols-3 gap-2">
     <button data-key="KeyL">DGE</button><button data-key="KeyK">BLK</button><button data-key="KeyS">SLD</button>
     <button data-key="KeyC">C</button><button data-key="KeyV">V</button><button data-key="KeyF">F</button>
+    <button data-key="KeyT">THR</button><button data-key="KeyG">HOOK</button><span></span>
     <button data-key="Space" class="jmp">JUMP</button><button data-key="KeyJ" class="atk col-span-2">ATTACK</button>
   </div>
 </div>
@@ -178,6 +179,8 @@
       <div class="krow"><span><kbd>C</kbd></span>Whirlwind · 30 energy</div>
       <div class="krow"><span><kbd>V</kbd></span>Crescent Wave · 25 energy</div>
       <div class="krow"><span><kbd>F</kbd></span>Skyfall Nova · 80 energy</div>
+      <div class="krow"><span><kbd>T</kbd></span>Throw kunai (aim with W / S)</div>
+      <div class="krow"><span><kbd>G</kbd></span>Grapple hook · grab the glowing rings</div>
       <div class="krow"><span><kbd>1</kbd>–<kbd>5</kbd> / <kbd>Q</kbd><kbd>E</kbd></span>Switch weapon</div>
       <div class="krow"><span><kbd>P</kbd> / <kbd>Esc</kbd></span>Pause</div>
       <div class="krow"><span>Flags</span>Touch to set a checkpoint</div>
@@ -200,6 +203,7 @@
 <script src="js/level.js"></script>
 <script src="js/rig.js"></script>
 <script src="js/entities.js"></script>
+<script src="js/features.js"></script>
 <script src="js/main.js"></script>
 </body>
 </html>

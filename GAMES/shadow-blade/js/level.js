@@ -40,7 +40,7 @@ function buildLevel(n) {
   const isBoss = n % 8 === 0;
   const lv = {
     n, isBoss, cols: MAXC, g: new Uint8Array(MAXC * ROWS), theme: THEMES[(n - 1) % THEMES.length],
-    segs: [], enemies: [], flags: [], movers: [], saws: [], vents: [], pickups: [], hints: [], crumbles: new Map(),
+    segs: [], enemies: [], flags: [], movers: [], saws: [], vents: [], pickups: [], hints: [], crumbles: new Map(), anchors: [], chests: [],
     spawn: null, portal: null, arena: null, bossSpawn: null, ridge: [rng() * 9, rng() * 9, rng() * 9, rng() * 9],
     stars: Array.from({ length: 70 }, () => ({ x: rng(), y: rng() * 0.6, s: rng() * 1.6 + 0.4, p: rng() * 6 })),
   };
@@ -61,7 +61,7 @@ function buildLevel(n) {
 
   const S = {};
   S.flat = () => { const len = R(9, 14), x0 = x; ground(len); spawnE(x0 + 1, x0 + len - 1, gy, Math.max(0, Math.min(Dir.flatMax(n), R(1, 1 + Math.ceil(n / 5))) + Dir.countBonus())); if (n >= 2 && rng() < 0.3) lv.pickups.push({ t: 'health', x: (x0 + len / 2) * TILE, y: gy * TILE - 30 }); };
-  S.arena = () => { const len = R(16, 22), x0 = x; ground(len); spawnE(x0 + 2, x0 + len - 2, gy, Math.min(Dir.arenaMax(n), 2 + Math.floor(n / 3) + R(0, 1)) + Dir.countBonus()); lv.pickups.push({ t: 'health', x: (x0 + len - 2) * TILE, y: gy * TILE - 30 }); };
+  S.arena = () => { const len = R(16, 22), x0 = x; ground(len); spawnE(x0 + 2, x0 + len - 2, gy, Math.max(1, Math.min(Dir.arenaMax(n), 2 + Math.floor(n / 3) + R(0, 1)) + Dir.countBonus())); lv.pickups.push({ t: 'health', x: (x0 + len - 2) * TILE, y: gy * TILE - 30 }); };
   S.gap = () => { const mx = n < 3 ? 3 : n < 8 ? 4 : n < 14 ? 5 : 6, w = R(3, mx); shardsArc((x - 1) * TILE, (x + w + 1) * TILE, gy * TILE - 20, 5); x += w; ground(R(4, 6)); };
   S.stairs = () => { const up = gy >= 17 || (gy > 12 && rng() < 0.55), steps = R(2, 4); for (let i = 0; i < steps; i++) { gy = clamp(gy + (up ? -R(1, 2) : R(1, 2)), 11, 18); ground(R(3, 5)); } spawnE(x - 4, x, gy, 1); };
   S.platforms = () => {
@@ -119,11 +119,25 @@ function buildLevel(n) {
     if (!lv.hintedCrumble) { hint("DON'T STOP · PLATFORMS CRUMBLE", x - 3); lv.hintedCrumble = true; }
     shardsArc(x * TILE, (x + W) * TILE, gy * TILE - 20, 5); x += W; ground(4);
   };
+  S.grapple = () => {
+    const two = n >= 14, gw = two ? 17 : 12, x0 = x, ax = two ? [x0 + 5.5, x0 + 11.5] : [x0 + 6];
+    for (const a of ax) lv.anchors.push({ x: (a + 0.5) * TILE, y: gy * TILE - 230 });
+    if (!lv.hintedHook) { hint('G  =  GRAPPLE HOOK · GRAB THE GLOWING RINGS', x0 - 3); lv.hintedHook = true; }
+    x += gw; ground(5);
+  };
+  S.secret = () => {
+    const len = 13, x0 = x; ground(len);
+    const pl1 = (px, row, w) => { for (let i = 0; i < w; i++) set(px + i, row, T_ONEWAY); };
+    pl1(x0 + 3, gy - 3, 3); pl1(x0 + 8, gy - 6, 3); pl1(x0 + 3, gy - 9, 3);
+    lv.pickups.push({ t: 'shard', x: (x0 + 4.5) * TILE, y: (gy - 3) * TILE - 34 }, { t: 'shard', x: (x0 + 9.5) * TILE, y: (gy - 6) * TILE - 34 });
+    lv.chests.push({ x: (x0 + 4.5) * TILE, y: (gy - 9) * TILE, open: false, t: 0 });
+    spawnE(x0 + 9, x0 + len - 1, gy, n >= 6 ? 1 : 0);
+  };
   S.ledge = () => { ground(2); const len = 5; for (let i = 0; i < len; i++) col(x + i, gy - 2); lv.enemies.push({ type: 'archer', x: (x + len - 2) * TILE, y: (gy - 2) * TILE, b0: (x + 1) * TILE, b1: (x + len - 1) * TILE }); x += len; ground(2); };
 
   const pool = [
     ['flat', 3, 1], ['arena', 3, 1], ['gap', 3, 1], ['stairs', 2, 1], ['platforms', 2, 2], ['spikes', 2, 2], ['ledge', 1, 2],
-    ['wall', 2, 3], ['tunnel', 2, 3], ['movers', 2, 4], ['vents', 2, 4], ['saws', 2, 5], ['crumble', 2, 6],
+    ['wall', 2, 3], ['tunnel', 2, 3], ['movers', 2, 4], ['vents', 2, 4], ['saws', 2, 5], ['crumble', 2, 6], ['grapple', 2, 6], ['secret', 1, 5],
   ];
   const pick = last => {
     const av = pool.filter(p => p[2] <= n && p[0] !== last && !(isBoss && p[0] === 'arena'));
@@ -200,32 +214,42 @@ function ridgeY(lv, k, wx) {
   const r = lv.ridge;
   return Math.sin(wx * 0.0021 + r[0] + k) * 46 + Math.sin(wx * 0.0057 + r[1] * k) * 24 + Math.sin(wx * 0.013 + r[2]) * 9;
 }
+/* Background is cached: sky + sun are pre-rendered once per theme/size and the parallax ridges are
+   pre-rendered in 768px chunks (reused every frame, evicted LRU-style) — only clouds & stars stay live. */
+const BG = { key: '', sky: null, fog: null, chunks: new Map(), CW: 768, PAD: 64, CH: 0 };
+function bgPrep(c, VW, VH) {
+  const th = L.theme, key = th.name + '|' + Math.round(VW) + 'x' + Math.round(VH);
+  if (BG.key === key) return; BG.key = key; BG.chunks.clear(); BG.CH = Math.ceil(VH + 220);
+  const s = BG.sky = document.createElement('canvas'); s.width = Math.ceil(VW); s.height = Math.ceil(VH); const g = s.getContext('2d');
+  const gr = g.createLinearGradient(0, 0, 0, VH); gr.addColorStop(0, th.sky[0]); gr.addColorStop(0.55, th.sky[1]); gr.addColorStop(1, th.sky[2]); g.fillStyle = gr; g.fillRect(0, 0, VW, VH);
+  const sx = VW * 0.72, sy = VH * 0.26, rg = g.createRadialGradient(sx, sy, 10, sx, sy, 170);
+  rg.addColorStop(0, th.accent + 'cc'); rg.addColorStop(0.25, th.accent + '40'); rg.addColorStop(1, th.accent + '00'); g.fillStyle = rg; g.fillRect(sx - 180, sy - 180, 360, 360);
+  g.fillStyle = th.accent; g.globalAlpha = 0.9; g.beginPath(); g.arc(sx, sy, 38, 0, TAU); g.fill(); g.globalAlpha = 1;
+  const fg = c.createLinearGradient(0, VH * 0.55, 0, VH); fg.addColorStop(0, 'rgba(255,255,255,0)'); fg.addColorStop(1, th.accent + '22'); BG.fog = fg;
+}
+const BG_PAR = [0.12, 0.25, 0.45], BG_FAC = [0.09, 0.14, 0.2], BG_BASE = [0.62, 0.74, 0.88], BG_AMP = [1, 1.2, 1.5];
+function bgChunk(k, idx, color, VH) {
+  const key = k + ':' + idx, hit = BG.chunks.get(key); if (hit) { BG.chunks.delete(key); BG.chunks.set(key, hit); return hit; }
+  const cw = BG.CW + BG.PAD * 2, cvs = document.createElement('canvas'); cvs.width = cw; cvs.height = BG.CH;
+  layer(cvs.getContext('2d'), { x: (idx * BG.CW - BG.PAD) / BG_PAR[k] }, cw, BG.CH, k, color, BG_PAR[k], VH * BG_BASE[k], BG_AMP[k], L.theme, 0);
+  BG.chunks.set(key, cvs); if (BG.chunks.size > 14) BG.chunks.delete(BG.chunks.keys().next().value);
+  return cvs;
+}
 function drawBackground(c, cam, VW, VH, time) {
-  const th = L.theme;
-  const g = c.createLinearGradient(0, 0, 0, VH);
-  g.addColorStop(0, th.sky[0]); g.addColorStop(0.55, th.sky[1]); g.addColorStop(1, th.sky[2]);
-  c.fillStyle = g; c.fillRect(0, 0, VW, VH);
+  const th = L.theme; bgPrep(c, VW, VH);
+  c.drawImage(BG.sky, 0, 0, VW, VH);
   const cyOff = clamp(cam.y, 0, 700);
-  // stars
-  if (th.star) for (const s of L.stars) { c.globalAlpha = 0.4 + 0.6 * Math.abs(Math.sin(time * 1.4 + s.p)); c.fillStyle = '#fff'; c.fillRect(s.x * VW, s.y * VH, s.s, s.s); }
-  c.globalAlpha = 1;
-  // sun / moon
-  const sx = VW * 0.72 - cam.x * 0.01, sy = VH * 0.26 - cyOff * 0.05;
-  const rg = c.createRadialGradient(sx, sy, 10, sx, sy, 170);
-  rg.addColorStop(0, th.accent + 'cc'); rg.addColorStop(0.25, th.accent + '40'); rg.addColorStop(1, th.accent + '00');
-  c.fillStyle = rg; c.fillRect(sx - 180, sy - 180, 360, 360);
-  c.fillStyle = th.accent; c.globalAlpha = 0.9; c.beginPath(); c.arc(sx, sy, 38, 0, TAU); c.fill(); c.globalAlpha = 1;
-  // clouds
-  c.fillStyle = 'rgba(255,255,255,.07)';
-  for (let i = 0; i < 6; i++) { const cx = ((i * 380 + time * (8 + i * 2) - cam.x * 0.05) % (VW + 500) + VW + 500) % (VW + 500) - 250; c.beginPath(); c.ellipse(cx, 70 + i * 34 - cyOff * 0.04, 130, 16, 0, 0, TAU); c.fill(); }
-  // layers
-  layer(c, cam, VW, VH, 0, th.far, 0.12, VH * 0.62 - cyOff * 0.09, 1, th, time);
-  layer(c, cam, VW, VH, 1, th.mid, 0.25, VH * 0.74 - cyOff * 0.14, 1.2, th, time);
-  layer(c, cam, VW, VH, 2, th.near, 0.45, VH * 0.88 - cyOff * 0.2, 1.5, th, time);
-  // fog
-  const fg = c.createLinearGradient(0, VH * 0.55, 0, VH);
-  fg.addColorStop(0, 'rgba(255,255,255,0)'); fg.addColorStop(1, th.accent + '22');
-  c.fillStyle = fg; c.fillRect(0, VH * 0.55, VW, VH * 0.45);
+  if (!lowQ) {
+    if (th.star) for (const s of L.stars) { c.globalAlpha = 0.4 + 0.6 * Math.abs(Math.sin(time * 1.4 + s.p)); c.fillStyle = '#fff'; c.fillRect(s.x * VW, s.y * VH, s.s, s.s); }
+    c.globalAlpha = 1; c.fillStyle = 'rgba(255,255,255,.07)';
+    for (let i = 0; i < 6; i++) { const cx = ((i * 380 + time * (8 + i * 2) - cam.x * 0.05) % (VW + 500) + VW + 500) % (VW + 500) - 250; c.beginPath(); c.ellipse(cx, 70 + i * 34 - cyOff * 0.04, 130, 16, 0, 0, TAU); c.fill(); }
+  }
+  const cols = [th.far, th.mid, th.near];
+  for (let k = 0; k < 3; k++) {
+    const ox = cam.x * BG_PAR[k], i0 = Math.floor(ox / BG.CW);
+    for (let i = i0; i * BG.CW - ox < VW + 1; i++) c.drawImage(bgChunk(k, i, cols[k], VH), i * BG.CW - BG.PAD - ox, -cyOff * BG_FAC[k]);
+  }
+  c.fillStyle = BG.fog; c.fillRect(0, VH * 0.55, VW, VH * 0.45);
 }
 function layer(c, cam, VW, VH, k, color, par, base, amp, th, time) {
   const ox = cam.x * par;

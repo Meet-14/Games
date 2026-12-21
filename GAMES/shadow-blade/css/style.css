@@ -135,3 +135,8 @@ kbd{background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.3);borde
 .perk.r-legendary{--rc:#ffb703;animation:glowReady 1s infinite alternate}
 .perk.sel{background:color-mix(in srgb,var(--rc) 25%,transparent);transform:scale(1.05)}
 .perk.dim{opacity:.35;pointer-events:none}
+
+/* ---------- v3 extras: modifier / status chips ---------- */
+#xhud{position:absolute;top:92px;left:50%;transform:translateX(-50%);display:flex;gap:8px;flex-wrap:wrap;justify-content:center;pointer-events:none;max-width:90vw}
+.xchip{--c:#fff;font:700 11px Orbitron,sans-serif;letter-spacing:.12em;padding:5px 11px;border-radius:999px;color:#fff;background:rgba(8,6,22,.68);border:1px solid var(--c);box-shadow:0 0 12px color-mix(in srgb,var(--c) 45%,transparent)}
+.xchip b{font-weight:900;color:var(--c)}.xchip b.hot{color:#ff4d4d;animation:glowReady .4s infinite alternate}

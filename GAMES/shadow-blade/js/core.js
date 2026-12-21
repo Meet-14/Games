@@ -44,7 +44,7 @@ const KB = {
   left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'],
   jump: ['Space', 'KeyW', 'ArrowUp'], climbUp: ['KeyW', 'ArrowUp'], down: ['KeyS', 'ArrowDown'],
   atk: ['KeyJ', 'KeyZ'], blk: ['KeyK', 'KeyX'], dodge: ['KeyL', 'ShiftLeft', 'ShiftRight'],
-  sp1: ['KeyC'], sp2: ['KeyV'], sp3: ['KeyF'], pause: ['Escape', 'KeyP'],
+  sp1: ['KeyC'], sp2: ['KeyV'], sp3: ['KeyF'], throw: ['KeyT'], hook: ['KeyG'], pause: ['Escape', 'KeyP'],
 };
 const dn = a => KB[a].some(k => Keys[k]);
 const pr = a => KB[a].some(k => Pressed[k]);
@@ -109,7 +109,7 @@ const Snd = (() => {
 
 /* ---------------- save data ---------------- */
 const SAVE_KEY = 'shadowblade_save_v1';
-function defSave() { return { completed: 0, shards: 0, up: { hp: 0, atk: 0, spd: 0, eng: 0, grd: 0 }, weapon: 0, bossBeaten: {}, best: 0, skill: 0, pk: {}, perks: 0 }; }
+function defSave() { return { completed: 0, shards: 0, up: { hp: 0, atk: 0, spd: 0, eng: 0, grd: 0 }, weapon: 0, bossBeaten: {}, best: 0, skill: 0, rough: 0, rest: false, pk: {}, perks: 0, wm: {} }; }
 /* progress is stored in a browser cookie (1 year), mirrored to localStorage as a fallback
    (Chrome blocks cookies on file:// pages, so the fallback keeps saving working there) */
 function readCookie() {
@@ -121,7 +121,7 @@ function writeCookie(obj) {
 let save = (() => {
   let s = readCookie();
   if (!s) { try { s = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) { s = null; } }
-  if (s && s.up) return Object.assign(defSave(), s, { up: Object.assign(defSave().up, s.up) });
+  if (s && s.up) { const r = Object.assign(defSave(), s, { up: Object.assign(defSave().up, s.up) }); r.skill = Math.max(-1, Math.min(2.5, r.skill || 0)); return r; }
   return defSave();
 })();
 const persist = () => { writeCookie(save); try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) {} };
