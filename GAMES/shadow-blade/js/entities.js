@@ -57,12 +57,13 @@ const groundBelow = (x, y) => { for (let i = 0; i < 9; i++) { const cy = Math.fl
 const standable = (px, py) => { const t = T(Math.floor(px / TILE), Math.floor(py / TILE)); return isSolid(t) || t === T_ONEWAY; };
 
 /* ---------------- stats ---------------- */
-const maxHpNow = () => 100 + 20 * save.up.hp;
-const maxEnNow = () => 100 + 10 * save.up.eng;
-const spdMul = () => 1 + 0.06 * save.up.spd;
+const maxHpNow = () => Math.round((100 + 20 * save.up.hp) * (1 + pk('hp') / 100));
+const maxEnNow = () => 100 + 10 * save.up.eng + pk('maxEn');
+const spdMul = () => Math.min(1.9, (1 + 0.06 * save.up.spd) * (1 + pk('spd') / 100));
+const guardTotal = () => Math.min(0.8, 0.04 * save.up.grd + pk('guard') / 100);
 function playerDamage(mult) {
-  const W = WEAPONS[pl.weapon], crit = Math.random() < 0.08;
-  return { dmg: W.dmg * (1 + 0.12 * save.up.atk) * (1 + Math.min(G.combo, 30) * 0.012) * mult * (crit ? 1.6 : 1), crit };
+  const W = WEAPONS[pl.weapon], crit = Math.random() < Math.min(0.8, 0.08 + pk('crit') / 100);
+  return { dmg: W.dmg * (1 + 0.12 * save.up.atk) * (1 + pk('atk') / 100) * (1 + Math.min(G.combo, 30) * 0.012) * mult * (crit ? 1.6 : 1), crit };
 }
 
 /* ---------------- player ---------------- */
@@ -80,7 +81,7 @@ function resetPlayer(x, y, keepEnergy) {
 function endSlideIfPossible() { if (!boxHitsSolid(pl.x, pl.y, pl.w, 54)) { pl.h = 54; return true; } return false; }
 
 function startDodge(mx) {
-  const p = pl; p.act = 'dodge'; p.actT = 0; p.dodgeCD = 0.55; if (mx) p.face = mx; p.atkBuf = false;
+  const p = pl; p.act = 'dodge'; p.actT = 0; p.dodgeCD = 0.55 * (1 - Math.min(0.6, pk('dodge') / 100)); if (mx) p.face = mx; p.atkBuf = false;
   if (!p.onGround) p.airDodge = true;
   p.inv = Math.max(p.inv, 0.32); Snd.dodge(); dust(p.x, p.y, 6, -p.face);
   if (p.h < 54) { if (!endSlideIfPossible()) { p.h = 28; } }
@@ -275,7 +276,7 @@ function ultImpact() {
 /* ---------------- damage handling ---------------- */
 function registerHit(dmg, o) {
   G.combo++; G.comboT = 2.6; G.maxCombo = Math.max(G.maxCombo, G.combo); G.comboPop = 0.25;
-  pl.en = Math.min(pl.maxEn, pl.en + 3.6 * (o.eg || 1) * (1 + 0.05 * save.up.eng));
+  pl.en = Math.min(pl.maxEn, pl.en + 3.6 * (o.eg || 1) * (1 + 0.05 * save.up.eng) * (1 + pk('eng') / 100));
   G.score += Math.round(dmg) * Math.max(1, Math.floor(G.combo / 2));
   if (G.combo % 10 === 0) {
     pl.en = Math.min(pl.maxEn, pl.en + 12); addText(pl.x, pl.y - pl.h - 36, 'COMBO x' + G.combo + '!', '#ffd84a', 24);
@@ -292,6 +293,7 @@ function damageEnemy(e, dmg, o) {
   }
   if (e.vuln) dmg *= 1.5;
   e.hp -= dmg; e.flash = 0.1; e.alert = true; e.alertT = 4;
+  if (pk('life') > 0 && !pl.dead) pl.hp = Math.min(pl.maxHp, pl.hp + dmg * pk('life') / 100);
   const hx = e.x - dir * e.w * 0.25, hy = e.y - e.h * 0.55;
   burst(hx, hy, o.col || '#fff', 9, 380, { dir: dir > 0 ? 0 : Math.PI, spread: 0.9, line: true });
   burst(hx, hy, '#ff5a6e', 5, 200, { add: false, g: 900 });
@@ -314,10 +316,10 @@ function killEnemy(e, dir) {
   addRing(e.x, e.y - e.h / 2, e.boss ? 160 : 60, '#fff', 0.4, 4);
   Snd.boom(); shakeCam(e.boss ? 24 : 6);
   if (e.boss) { hitStop(0.25); bossDefeated(e); }
-  const n = D.shards + rndi(0, 2);
+  const n = Math.ceil((D.shards + rndi(0, 2)) * (e.elite ? 2 : 1));
   for (let i = 0; i < n; i++) G.pickups.push({ t: 'shard', x: e.x, y: e.y - e.h / 2, vx: rnd(-200, 200), vy: rnd(-520, -200), w: 12, h: 12, vxv: 0, phys: true, life: 0, noGrav: false });
   if (e.boss) for (let i = 0; i < 4; i++) G.pickups.push({ t: i % 2 ? 'health' : 'energy', x: e.x + rnd(-40, 40), y: e.y - e.h / 2, vx: rnd(-200, 200), vy: rnd(-520, -300), w: 14, h: 14, phys: true, life: 0 });
-  else { const r = Math.random(); if (r < 0.16) G.pickups.push({ t: 'health', x: e.x, y: e.y - 30, vx: rnd(-80, 80), vy: -380, w: 14, h: 14, phys: true, life: 0 }); else if (r < 0.34) G.pickups.push({ t: 'energy', x: e.x, y: e.y - 30, vx: rnd(-80, 80), vy: -380, w: 14, h: 14, phys: true, life: 0 }); }
+  else { const r = Math.random(); if (r < Dir.healDrop()) G.pickups.push({ t: 'health', x: e.x, y: e.y - 30, vx: rnd(-80, 80), vy: -380, w: 14, h: 14, phys: true, life: 0 }); else if (r < Dir.healDrop() + 0.18) G.pickups.push({ t: 'energy', x: e.x, y: e.y - 30, vx: rnd(-80, 80), vy: -380, w: 14, h: 14, phys: true, life: 0 }); }
 }
 
 /* returns 'miss' | 'hit' | 'blocked' | 'parry' */
@@ -337,11 +339,11 @@ function hurtPlayer(dmg, srcX, o = {}) {
     dmg *= o.heavy ? 0.4 : 0.15; Snd.block(); shakeCam(4); p.vx = -p.face * (o.heavy ? 260 : 120);
     burst(p.x + p.face * 18, p.y - 34, '#bcd', 8, 300, { line: true, dir: p.face > 0 ? 0 : Math.PI, spread: 0.9 });
     p.en = Math.min(p.maxEn, p.en + 2);
-    p.hp -= dmg * (1 - 0.04 * save.up.grd); p.inv = 0.18;
+    dmg *= (1 - guardTotal()); G.dmgTaken += dmg; p.hp -= dmg; p.inv = 0.18;
     if (p.hp <= 0) killPlayer('SLAIN');
     return 'blocked';
   }
-  dmg *= (1 - 0.04 * save.up.grd);
+  dmg *= (1 - guardTotal()); G.dmgTaken += dmg;
   p.hp -= dmg; p.inv = 0.85; p.flash = 0.12; p.hurtT = 0.3;
   if (p.act === 'attack' || p.act === 'block' || p.act === 'slide' || p.act === 'dodge') { if (p.act === 'slide') p.h = 54; }
   p.act = 'hurt'; p.actT = 0; p.atkBuf = false; p.vx = fromDir * -(o.kb || 220); p.vy = -280; p.onGround = false;
@@ -369,9 +371,12 @@ const EDEF = {
 };
 const ATKT = 0.26;
 function makeEnemy(type, x, y, b0, b1, lv) {
-  const D = EDEF[type], hs = 1 + 0.12 * (lv - 1);
-  return { kind: 'enemy', type, def: D, x, y, w: Math.round(24 * D.sc), h: Math.round(54 * D.sc), vx: 0, vy: 0, face: Math.random() < 0.5 ? -1 : 1, onGround: false,
-    hp: D.hp * hs, maxHp: D.hp * hs, dmg: D.dmg * (1 + 0.07 * (lv - 1)), state: 'patrol', t: 0, cd: rnd(0.4, 1.2), b0: b0 == null ? x - 150 : b0, b1: b1 == null ? x + 150 : b1,
+  const D = Object.assign({}, EDEF[type]), tp = Dir.tempo(lv);
+  const elite = Math.random() < Dir.eliteChance(lv);
+  D.spd *= Dir.speedMul(lv) * (elite ? 1.15 : 1); D.wind *= tp; D.rec *= tp;
+  const hs = Dir.hpMul(lv) * (elite ? 1.6 : 1), dm = Dir.dmgMul(lv) * (elite ? 1.25 : 1);
+  return { kind: 'enemy', type, def: D, elite, x, y, w: Math.round(24 * D.sc), h: Math.round(54 * D.sc), vx: 0, vy: 0, face: Math.random() < 0.5 ? -1 : 1, onGround: false,
+    hp: D.hp * hs, maxHp: D.hp * hs, dmg: D.dmg * dm, state: 'patrol', t: 0, cd: rnd(0.4, 1.2), b0: b0 == null ? x - 150 : b0, b1: b1 == null ? x + 150 : b1,
     animT: rnd(0, 5), flash: 0, stun: 0, alert: false, alertT: 0, guard: false, dead: false, didHit: false };
 }
 const ledgeAhead = e => !standable(e.x + e.face * (e.w / 2 + 10), e.y + 8);
@@ -468,7 +473,9 @@ const BOSSDEF = [
   { name: 'Inferno Titan Kharn', sub: 'The Burning End', hp: 2300, sc: 2.15, dmg: 28, pal: 'titan', weapon: 'bossaxe', wcol: '#ff9a3c', glow: '#ff5a1a', spd: 85, reach: 185, atks: ['cleave', 'slam', 'charge', 'rain'], p2: ['slam', 'rain', 'summon', 'charge', 'cleave'], wave: 'fire', minion: 'axeman', score: 8000, shards: 90, heavy: true },
 ];
 function makeBoss(n) {
-  const D = BOSSDEF[(n / 8 - 1) % 3], sp = L.bossSpawn;
+  const bi = n / 8 - 1, tier = Math.floor(bi / 3), B0 = BOSSDEF[bi % 3], sp = L.bossSpawn, sk = Dir.skill();
+  const D = Object.assign({}, B0, { hp: B0.hp * (1 + 0.35 * tier + 0.06 * bi) * (1 + 0.12 * bi) * (1 + 0.06 * sk), dmg: B0.dmg * (1 + 0.1 * bi) * (1 + 0.04 * sk), spd: B0.spd * (1 + 0.04 * Math.min(tier, 6)), name: B0.name + (tier ? ' ' + roman(tier + 1) : ''), shards: B0.shards + 10 * bi, score: B0.score + 1500 * bi });
+  if (tier >= 1 && !D.atks.includes('rain')) { D.atks = D.atks.concat('rain'); }
   return { kind: 'enemy', boss: true, type: 'boss', def: D, x: sp.x, y: sp.y, w: Math.round(26 * D.sc), h: Math.round(54 * D.sc), vx: 0, vy: 0, face: -1, onGround: false,
     hp: D.hp, maxHp: D.hp, dmg: D.dmg, state: 'boss', at: '', t: 0, idle: 1.5, stage: 0, animT: 0, flash: 0, active: false, dead: false, p2: false, vuln: false, alpha: 1, last: '', alert: true };
 }
@@ -618,7 +625,7 @@ function updatePickups(dt) {
     if (!pl.dead && d < 130 && (k.life > 0.4 || !k.phys)) { const sp = 480; k.phys = false; k.x += dx / d * sp * dt; k.y += dy / d * sp * dt; }
     if (!pl.dead && d < 28) {
       k.got = true;
-      if (k.t === 'shard') { G.shardsRun++; G.score += 5; Snd.shard(); burst(k.x, k.y, '#ffd84a', 4, 160); }
+      if (k.t === 'shard') { G.shardAcc += 1 + pk('shard') / 100; const wh = Math.floor(G.shardAcc); G.shardsRun += wh; G.shardAcc -= wh; G.score += 5; Snd.shard(); burst(k.x, k.y, '#ffd84a', 4, 160); }
       else if (k.t === 'health') { pl.hp = Math.min(pl.maxHp, pl.hp + 30); Snd.heal(); addText(pl.x, pl.y - pl.h - 10, '+30 HP', '#7dffb0', 15); burst(k.x, k.y, '#7dffb0', 14, 220); }
       else if (k.t === 'energy') { pl.en = Math.min(pl.maxEn, pl.en + 25); Snd.heal(); addText(pl.x, pl.y - pl.h - 10, '+25 ENERGY', '#8fc8ff', 14); burst(k.x, k.y, '#8fc8ff', 14, 220); }
     }
@@ -728,6 +735,7 @@ function drawEnemy(c, e, time) {
     c.save(); c.globalCompositeOperation = 'lighter'; const g = c.createRadialGradient(e.x, e.y - e.h / 2, 10, e.x, e.y - e.h / 2, e.h * 1.1);
     g.addColorStop(0, D.glow + '55'); g.addColorStop(1, D.glow + '00'); c.fillStyle = g; c.fillRect(e.x - e.h * 1.2, e.y - e.h * 1.6, e.h * 2.4, e.h * 2.2); c.restore();
   }
+  if (e.elite && !e.dead) { c.save(); c.globalCompositeOperation = 'lighter'; const eg = c.createRadialGradient(e.x, e.y - e.h / 2, 6, e.x, e.y - e.h / 2, e.h * 0.95); eg.addColorStop(0, 'rgba(255,60,90,.38)'); eg.addColorStop(1, 'rgba(255,60,90,0)'); c.fillStyle = eg; c.fillRect(e.x - e.h, e.y - e.h * 1.5, e.h * 2, e.h * 2); c.restore(); }
   drawFighter(c, f);
   if (e.boss && e.vuln) { c.fillStyle = '#ffd84a'; c.font = '900 14px Orbitron, sans-serif'; c.textAlign = 'center'; c.fillText('★ STUNNED ★', e.x, e.y - e.h - 22); }
   if (e.dead || e.boss) return;
@@ -745,6 +753,7 @@ function drawEnemy(c, e, time) {
     c.fillStyle = g; c.fillRect(bx, by, bw * pc, 4);
     c.fillStyle = 'rgba(255,255,255,.35)'; c.fillRect(bx, by, bw * pc, 1.2);
     if (D.shield && e.guard) { c.fillStyle = '#9cf'; c.fillRect(bx, by + 5, bw, 1.5); }
+    if (e.elite) { c.fillStyle = '#ff5a7a'; c.font = '900 9px Orbitron, sans-serif'; c.textAlign = 'center'; c.fillText('★ ELITE', e.x, by - 4); }
   }
 }
 function drawPlayer(c) {

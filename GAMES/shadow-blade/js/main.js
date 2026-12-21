@@ -43,7 +43,7 @@ function startLevel(n) {
   for (const d of L.enemies) G.enemies.push(makeEnemy(d.type, d.x, d.y, d.b0, d.b1, n));
   for (const p of L.pickups) G.pickups.push(Object.assign({}, p));
   if (L.isBoss && !L.arena.done) { G.boss = makeBoss(n); G.enemies.push(G.boss); }
-  Object.assign(G, { score: 0, kills: 0, shardsRun: 0, runTime: 0, maxCombo: 0, exit: false, time: 0, bossIntro: 0, deadT: 0 });
+  Object.assign(G, { deaths: 0, dmgTaken: 0, shardAcc: 0, score: 0, kills: 0, shardsRun: 0, runTime: 0, maxCombo: 0, exit: false, time: 0, bossIntro: 0, deadT: 0 });
   G.cp = L.arena && L.arena.done ? { x: L.spawn.x, y: L.spawn.y } : null;
   resetPlayer(L.spawn.x, L.spawn.y, false);
   updateMovers(0, 0); for (const m of L.movers) { m.dx = 0; } updateSaws(0);
@@ -51,7 +51,7 @@ function startLevel(n) {
   state = 'play'; acc = 0; showOv(null); $('hud').classList.remove('hidden'); $('touch').classList.remove('hidden');
   const f = $('fade'); f.style.transition = 'none'; f.style.opacity = 1; void f.offsetWidth; f.style.transition = 'opacity .7s'; f.style.opacity = 0;
   G.banner(L.isBoss ? 'BOSS LEVEL ' + n : 'LEVEL ' + n, L.theme.name, L.theme.accent);
-  $('lvlTxt').textContent = (L.isBoss ? '☠ ' : '') + 'LEVEL ' + n; $('themeTxt').textContent = L.theme.name;
+  $('lvlTxt').textContent = (L.isBoss ? '☠ ' : '') + 'LEVEL ' + n; $('themeTxt').textContent = L.theme.name + ' · THREAT ×' + Dir.threat(n).toFixed(1);
   hudSig = '';
 }
 function respawn() {
@@ -65,7 +65,7 @@ function respawn() {
   G.toast('RESPAWNED' + (G.cp ? ' AT CHECKPOINT' : ''), '#9ff');
 }
 function showDeath() {
-  state = 'dead';
+  state = 'dead'; G.deaths++;
   $('overWhy').textContent = G.deathWhy === 'FELL' ? 'You fell into the abyss' : (L.isBoss && L.arena.active ? 'The guardian stands victorious' : 'Your journey is not over');
   $('overCp').textContent = G.cp ? 'Respawn at last checkpoint' : 'Respawn at level start';
   showOv('ovOver');
@@ -80,31 +80,36 @@ function completeLevel() {
   $('dnStats').innerHTML = [['TIME', fmtTime(G.runTime)], ['KILLS', G.kills], ['SCORE', G.score], ['MAX COMBO', G.maxCombo], ['SHARDS', G.shardsRun + ' + ' + bonus + ' bonus']]
     .map(([k, v]) => `<div class="stat"><span>${k}</span><b>${v}</b></div>`).join('');
   $('dnUnlock').innerHTML = nw.map(w => `<div class="unlock"><span class="text-3xl">${w.icon}</span><div><div class="text-xs tracking-widest text-amber-300">NEW WEAPON UNLOCKED</div><div class="font-title text-lg">${w.name}</div><div class="text-xs text-slate-300">${w.desc}</div></div></div>`).join('');
-  $('btnNext').textContent = n >= MAX_LEVEL ? 'FINISH' : 'NEXT LEVEL ▶';
+  const rev = Dir.review({ n, deaths: G.deaths, dmg: G.dmgTaken, maxHp: pl.maxHp, time: G.runTime });
+  $('dnDir').innerHTML = `<b>${rev.msg}</b> · next threat ×${Dir.threat(n + 1).toFixed(2)}`;
+  G.perkChoices = Dir.genPerks(n); G.perkPicked = false;
+  $('dnPerks').innerHTML = G.perkChoices.map((p, i) => `<button class="perk r-${p.r.id}" data-perk="${i}"><span class="text-2xl">${p.def.icon}</span><b>${p.def.name}</b><small>${p.def.fmt(p.v)}</small><i>${p.r.name}</i></button>`).join('');
+  $('btnNext').classList.add('btn-off'); $('btnNext').textContent = 'NEXT LEVEL ▶';
   Snd.win(); showOv('ovDone');
 }
 function pauseGame() { if (state !== 'play') return; state = 'paused'; showOv('ovPause'); }
 function resumeGame() { if (state !== 'paused') return; state = 'play'; showOv(null); acc = 0; last = performance.now(); }
 function toMenu() { state = 'menu'; showOv('ovMenu'); $('hud').classList.add('hidden'); $('touch').classList.add('hidden'); buildMenuScene(); refreshMenu(); }
 function refreshMenu() {
-  $('contTxt').textContent = save.completed > 0 ? `CONTINUE · LEVEL ${Math.min(MAX_LEVEL, save.completed + 1)}` : 'START ADVENTURE';
+  $('contTxt').textContent = save.completed > 0 ? `CONTINUE · LEVEL ${save.completed + 1}` : 'START ADVENTURE';
   $('bestTxt').textContent = save.best; $('shardMenu').textContent = save.shards;
 }
 
 /* ---------------- upgrades & armory ---------------- */
 const UPG = [
-  { k: 'hp', name: 'Vitality', icon: '❤️', desc: '+20 max health', max: 10 },
-  { k: 'atk', name: 'Blade Power', icon: '⚔️', desc: '+12% weapon damage', max: 10 },
-  { k: 'spd', name: 'Swiftness', icon: '💨', desc: '+6% movement speed', max: 10 },
-  { k: 'eng', name: 'Spirit', icon: '⚡', desc: '+10 max energy, faster gain', max: 10 },
-  { k: 'grd', name: 'Iron Guard', icon: '🛡️', desc: '-4% damage taken', max: 10 },
+  { k: 'hp', name: 'Vitality', icon: '❤️', desc: '+20 max health', max: Infinity },
+  { k: 'atk', name: 'Blade Power', icon: '⚔️', desc: '+12% weapon damage', max: Infinity },
+  { k: 'spd', name: 'Swiftness', icon: '💨', desc: '+6% movement speed', max: Infinity },
+  { k: 'eng', name: 'Spirit', icon: '⚡', desc: '+10 max energy, faster gain', max: Infinity },
+  { k: 'grd', name: 'Iron Guard', icon: '🛡️', desc: '-4% damage taken', max: Infinity },
 ];
-const upCost = lv => 60 + lv * 45;
+const upCost = lv => 60 + lv * 45 + lv * lv * 6;
 function renderUpg() {
   $('upShards').textContent = save.shards;
+  $('pkList').innerHTML = PERKS.filter(p => pk(p.k) > 0).map(p => `<span class="chip text-xs">${p.icon} ${p.fmt(+pk(p.k).toFixed(1))}</span>`).join('') || '<span class="text-xs text-slate-400">Clear levels to earn generated perks</span>';
   $('upGrid').innerHTML = UPG.map(u => {
     const lv = save.up[u.k], maxed = lv >= u.max, cost = upCost(lv), can = !maxed && save.shards >= cost;
-    const pips = Array.from({ length: u.max }, (_, i) => `<i class="${i < lv ? 'on' : ''}"></i>`).join('');
+    const fill = lv > 0 && lv % 10 === 0 ? 10 : lv % 10, pips = Array.from({ length: 10 }, (_, i) => `<i class="${i < fill ? 'on' : ''}"></i>`).join('');
     return `<div class="ucard"><div class="flex items-center gap-3"><span class="text-3xl">${u.icon}</span><div class="flex-1"><div class="font-title text-sm tracking-wider">${u.name} <span class="text-cyan-300">Lv ${lv}</span></div><div class="text-xs text-slate-300">${u.desc}</div></div></div><div class="pips">${pips}</div><button class="btn btn-sm ${can ? '' : 'btn-off'}" data-buy="${u.k}" ${can ? '' : 'disabled'}>${maxed ? 'MAX' : '◆ ' + cost}</button></div>`;
   }).join('');
   $('wpGrid').innerHTML = WEAPONS.map((w, i) => {
@@ -114,22 +119,30 @@ function renderUpg() {
 }
 function applyUpgradesToPlayer() { if (!pl.maxHp) return; const dh = maxHpNow() - pl.maxHp; pl.maxHp += dh; pl.hp += dh; pl.maxEn = maxEnNow(); pl.weapon = save.weapon; }
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-buy],[data-equip],[data-act],[data-level]'); if (!t) return;
+  const t = e.target.closest('[data-buy],[data-equip],[data-act],[data-level],[data-perk]'); if (!t) return;
   if (t.blur) t.blur();
   Snd.ui();
-  if (t.dataset.buy) { const k = t.dataset.buy, lv = save.up[k], cost = upCost(lv); if (save.shards >= cost && lv < 10) { save.shards -= cost; save.up[k]++; persist(); applyUpgradesToPlayer(); Snd.heal(); renderUpg(); } }
+  if (t.dataset.buy) { const k = t.dataset.buy, lv = save.up[k], cost = upCost(lv); if (save.shards >= cost) { save.shards -= cost; save.up[k]++; persist(); applyUpgradesToPlayer(); Snd.heal(); renderUpg(); } }
   else if (t.dataset.equip) { save.weapon = +t.dataset.equip; persist(); applyUpgradesToPlayer(); renderUpg(); }
   else if (t.dataset.level) startLevel(+t.dataset.level);
+  else if (t.dataset.perk !== undefined) {
+    if (G.perkPicked) return; const p = G.perkChoices[+t.dataset.perk]; G.perkPicked = true;
+    save.pk[p.def.k] = Math.round(((save.pk[p.def.k] || 0) + p.v) * 10) / 10; save.perks = (save.perks || 0) + 1; persist(); applyUpgradesToPlayer(); Snd.win();
+    document.querySelectorAll('#dnPerks .perk').forEach(b => b.classList.add(b === t ? 'sel' : 'dim')); $('btnNext').classList.remove('btn-off');
+  }
   else ACT[t.dataset.act] && ACT[t.dataset.act]();
 });
+let lvPage = 0;
+function renderLevels() {
+  const per = 24, maxPage = Math.floor(save.completed / per); lvPage = clamp(lvPage, 0, maxPage); const start = lvPage * per;
+  $('lvGrid').innerHTML = Array.from({ length: per }, (_, i) => { const n = start + i + 1, un = n <= save.completed + 1, boss = n % 8 === 0, done = n <= save.completed;
+    return `<button class="lv ${un ? '' : 'lock'} ${boss ? 'boss' : ''} ${done ? 'done' : ''}" ${un ? `data-level="${n}"` : 'disabled'}><b>${un ? (boss ? '☠' : n) : '🔒'}</b><small>${boss ? 'BOSS ' + n : THEMES[(n - 1) % 6].name.split(' ')[0]}</small></button>`; }).join('');
+  $('lvPage').textContent = `LEVELS ${start + 1}–${start + per}`;
+}
 const ACT = {
-  play: () => startLevel(Math.min(MAX_LEVEL, save.completed + 1)),
+  play: () => startLevel(save.completed + 1),
   newgame: () => { if (save.completed > 0 && !confirm('Start a new game? All upgrades and progress will be erased.')) return; save = defSave(); persist(); refreshMenu(); startLevel(1); },
-  levels: () => {
-    $('lvGrid').innerHTML = Array.from({ length: MAX_LEVEL }, (_, i) => { const n = i + 1, un = n <= save.completed + 1, boss = n % 8 === 0, done = n <= save.completed;
-      return `<button class="lv ${un ? '' : 'lock'} ${boss ? 'boss' : ''} ${done ? 'done' : ''}" ${un ? `data-level="${n}"` : 'disabled'}><b>${un ? (boss ? '☠' : n) : '🔒'}</b><small>${boss ? 'BOSS ' + n : THEMES[(n - 1) % 6].name.split(' ')[0]}</small></button>`; }).join('');
-    showOv('ovLevels');
-  },
+  levels: () => { lvPage = Math.floor(save.completed / 24); renderLevels(); showOv('ovLevels'); },
   upgrades: () => { upgFrom = state === 'paused' ? 'ovPause' : 'ovMenu'; renderUpg(); showOv('ovUpg'); },
   upgDone: () => { showOv(upgFrom); refreshMenu(); },
   upgNext: () => { upgFrom = 'ovDone'; renderUpg(); showOv('ovUpg'); },
@@ -141,7 +154,9 @@ const ACT = {
   restart: () => startLevel(L.n),
   menu: toMenu,
   respawn,
-  next: () => { if (L.n >= MAX_LEVEL) { showOv('ovWin'); } else startLevel(L.n + 1); },
+  next: () => startLevel(L.n + 1),
+  lvPrev: () => { lvPage--; renderLevels(); },
+  lvNext: () => { lvPage++; renderLevels(); },
   sound: () => { const on = Snd.toggle(); $('soundBtn').textContent = on ? '🔊 SOUND ON' : '🔇 SOUND OFF'; },
 };
 

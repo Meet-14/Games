@@ -109,7 +109,7 @@ const Snd = (() => {
 
 /* ---------------- save data ---------------- */
 const SAVE_KEY = 'shadowblade_save_v1';
-function defSave() { return { completed: 0, shards: 0, up: { hp: 0, atk: 0, spd: 0, eng: 0, grd: 0 }, weapon: 0, bossBeaten: {}, best: 0 }; }
+function defSave() { return { completed: 0, shards: 0, up: { hp: 0, atk: 0, spd: 0, eng: 0, grd: 0 }, weapon: 0, bossBeaten: {}, best: 0, skill: 0, pk: {}, perks: 0 }; }
 /* progress is stored in a browser cookie (1 year), mirrored to localStorage as a fallback
    (Chrome blocks cookies on file:// pages, so the fallback keeps saving working there) */
 function readCookie() {

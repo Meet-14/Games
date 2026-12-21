@@ -124,3 +124,14 @@ kbd{background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.3);borde
 @media (max-height:520px){.panel{padding:16px 20px}.title{font-size:44px}}
 .hidden{display:none}
 #hud.hidden{display:none}
+
+/* ---------- generated perk cards ---------- */
+.perk{--rc:#9aa7c0;position:relative;display:flex;flex-direction:column;align-items:center;gap:3px;padding:12px 8px 18px;border-radius:14px;background:rgba(255,255,255,.06);border:1px solid var(--rc);color:#fff;cursor:pointer;transition:.18s;box-shadow:0 0 10px color-mix(in srgb,var(--rc) 35%,transparent)}
+.perk b{font:700 12px Orbitron;letter-spacing:.08em}
+.perk small{font-size:13px;color:#d6d3f5}
+.perk i{position:absolute;bottom:4px;font:700 8px Orbitron;letter-spacing:.25em;color:var(--rc);font-style:normal}
+.perk:hover{transform:translateY(-4px);box-shadow:0 0 22px var(--rc)}
+.perk.r-rare{--rc:#4da6ff}.perk.r-epic{--rc:#c070ff}
+.perk.r-legendary{--rc:#ffb703;animation:glowReady 1s infinite alternate}
+.perk.sel{background:color-mix(in srgb,var(--rc) 25%,transparent);transform:scale(1.05)}
+.perk.dim{opacity:.35;pointer-events:none}

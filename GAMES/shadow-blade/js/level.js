@@ -5,7 +5,6 @@
 const ROWS = 24, MAXC = 460;
 const T_SOLID = 1, T_SPIKE = 2, T_ONEWAY = 3, T_CLIMB = 5, T_CRUMBLE = 6, T_GATE = 8;
 const isSolid = t => t === 1 || t === 5 || t === 6 || t === 8;
-const MAX_LEVEL = 24;
 let L = null;
 function T(cx, cy) {
   if (cx < 0 || cx >= L.cols) return 1;
@@ -61,8 +60,8 @@ function buildLevel(n) {
   };
 
   const S = {};
-  S.flat = () => { const len = R(9, 14), x0 = x; ground(len); spawnE(x0 + 1, x0 + len - 1, gy, Math.min(4, R(1, 1 + Math.ceil(n / 5)))); if (n >= 2 && rng() < 0.3) lv.pickups.push({ t: 'health', x: (x0 + len / 2) * TILE, y: gy * TILE - 30 }); };
-  S.arena = () => { const len = R(16, 22), x0 = x; ground(len); spawnE(x0 + 2, x0 + len - 2, gy, Math.min(8, 2 + Math.floor(n / 3) + R(0, 1))); lv.pickups.push({ t: 'health', x: (x0 + len - 2) * TILE, y: gy * TILE - 30 }); };
+  S.flat = () => { const len = R(9, 14), x0 = x; ground(len); spawnE(x0 + 1, x0 + len - 1, gy, Math.max(0, Math.min(Dir.flatMax(n), R(1, 1 + Math.ceil(n / 5))) + Dir.countBonus())); if (n >= 2 && rng() < 0.3) lv.pickups.push({ t: 'health', x: (x0 + len / 2) * TILE, y: gy * TILE - 30 }); };
+  S.arena = () => { const len = R(16, 22), x0 = x; ground(len); spawnE(x0 + 2, x0 + len - 2, gy, Math.min(Dir.arenaMax(n), 2 + Math.floor(n / 3) + R(0, 1)) + Dir.countBonus()); lv.pickups.push({ t: 'health', x: (x0 + len - 2) * TILE, y: gy * TILE - 30 }); };
   S.gap = () => { const mx = n < 3 ? 3 : n < 8 ? 4 : n < 14 ? 5 : 6, w = R(3, mx); shardsArc((x - 1) * TILE, (x + w + 1) * TILE, gy * TILE - 20, 5); x += w; ground(R(4, 6)); };
   S.stairs = () => { const up = gy >= 17 || (gy > 12 && rng() < 0.55), steps = R(2, 4); for (let i = 0; i < steps; i++) { gy = clamp(gy + (up ? -R(1, 2) : R(1, 2)), 11, 18); ground(R(3, 5)); } spawnE(x - 4, x, gy, 1); };
   S.platforms = () => {
@@ -99,7 +98,7 @@ function buildLevel(n) {
   };
   S.movers = () => {
     const W = R(10, 13), x0 = x, cnt = W >= 12 ? 2 : 1, w = 96;
-    for (let k = 0; k < cnt; k++) lv.movers.push({ ax: 'x', start: x0 * TILE - 30, range: W * TILE - w + 60, y: gy * TILE, w, h: 14, sp: 85 + n * 3, ph: k * Math.PI, x: 0, y0: gy * TILE, dx: 0, dy: 0 });
+    for (let k = 0; k < cnt; k++) lv.movers.push({ ax: 'x', start: x0 * TILE - 30, range: W * TILE - w + 60, y: gy * TILE, w, h: 14, sp: 85 + Math.min(n, 40) * 3, ph: k * Math.PI, x: 0, y0: gy * TILE, dx: 0, dy: 0 });
     if (!lv.hintedMover) { hint('RIDE THE MOVING PLATFORM', x0 - 4); lv.hintedMover = true; }
     x += W; ground(4);
   };
@@ -111,8 +110,8 @@ function buildLevel(n) {
   };
   S.saws = () => {
     const len = R(11, 15), x0 = x; ground(len);
-    const cnt = n >= 10 ? 2 : 1;
-    for (let k = 0; k < cnt; k++) lv.saws.push({ cx: (x0 + 5 + k * 5) * TILE, cy: gy * TILE - 22, rx: R(2, 4) * TILE, sp: 1.6 + n * 0.05, ph: rng() * 6, r: 22, ang: 0 });
+    const cnt = n >= 30 ? 3 : n >= 10 ? 2 : 1;
+    for (let k = 0; k < cnt; k++) lv.saws.push({ cx: (x0 + 5 + k * 5) * TILE, cy: gy * TILE - 22, rx: R(2, 4) * TILE, sp: 1.6 + Math.min(n, 40) * 0.05, ph: rng() * 6, r: 22, ang: 0 });
     if (!lv.hintedSaw) { hint('JUMP THE SAW BLADES', x0); lv.hintedSaw = true; }
   };
   S.crumble = () => {
@@ -138,7 +137,7 @@ function buildLevel(n) {
   if (n === 1) {
     hint('A / D  MOVE', 2); hint('W / SPACE  JUMP  (TWICE = DOUBLE JUMP)', 9); hint('LEFT-CLICK ATTACK · RIGHT-CLICK BLOCK · L DODGE', 17);
   }
-  const target = isBoss ? 56 : 66 + n * 5;
+  const target = isBoss ? 56 : Dir.len(n);
   const cps = isBoss ? [24, 44] : [target * 0.33, target * 0.66];
   let cpi = 0, last = '';
   while (x < target) {
