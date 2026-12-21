@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>SHADOW BLADE — 2D Combat &amp; Parkour Adventure</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body class="bg-black text-slate-100 overflow-hidden select-none">
+
+<canvas id="cv"></canvas>
+<div id="fade"></div>
+
+<!-- ============ HUD ============ -->
+<div id="hud" class="hidden fixed inset-0 z-10 pointer-events-none">
+  <!-- top-left : vitals -->
+  <div class="absolute top-2 left-2 sm:top-4 sm:left-4 flex gap-3 items-start">
+    <div class="portrait"><span>🥷</span></div>
+    <div class="w-44 sm:w-64 space-y-1.5">
+      <div>
+        <div class="flex justify-between text-[10px] sm:text-xs font-title tracking-widest text-rose-200"><span>HEALTH</span><span id="hpTxt">100 / 100</span></div>
+        <div class="bar"><i id="hpGhost" class="ghost"></i><i id="hpFill" class="hp"></i></div>
+      </div>
+      <div id="enBox">
+        <div class="flex justify-between text-[10px] sm:text-xs font-title tracking-widest text-sky-200"><span>ENERGY</span><span id="enTxt">0</span></div>
+        <div class="bar thin"><i id="enFill" class="en"></i></div>
+      </div>
+      <div class="flex gap-1.5 text-[10px] font-title pt-0.5">
+        <div id="sp1" class="spk"><b>C</b>WHIRL<small>30</small></div>
+        <div id="sp2" class="spk"><b>V</b>WAVE<small>25</small></div>
+        <div id="sp3" class="spk"><b>F</b>NOVA<small>80</small></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- top-center : level + combo -->
+  <div class="absolute top-2 sm:top-4 left-1/2 -translate-x-1/2 text-center">
+    <div id="lvlTxt" class="font-title text-base sm:text-xl font-black tracking-[.25em] text-white drop-shadow-[0_0_10px_rgba(34,211,238,.9)]">LEVEL 1</div>
+    <div id="themeTxt" class="text-[10px] sm:text-xs tracking-[.35em] text-slate-300 uppercase">Twilight Forest</div>
+    <div id="comboBox" class="combo"><div class="flex items-end justify-center gap-2"><span id="comboNum" class="font-title text-4xl sm:text-5xl font-black">2</span><span class="font-title text-xs tracking-[.3em] mb-1.5">HIT COMBO</span></div><div class="cbar"><i id="comboBar"></i></div></div>
+  </div>
+
+  <!-- top-right : shards + weapons -->
+  <div class="absolute top-2 right-2 sm:top-4 sm:right-4 flex flex-col items-end gap-2">
+    <div class="chip"><span class="text-amber-300">◆</span><b id="shardTxt" class="font-title">0</b></div>
+    <div id="wslots" class="flex gap-1.5"></div>
+    <button class="pause-btn pointer-events-auto" data-act="pause" id="pauseBtn" aria-label="Pause">❚❚</button>
+  </div>
+
+  <!-- boss bar -->
+  <div id="bossBar" class="bossbar">
+    <div class="flex justify-between items-end px-1"><div id="bossName" class="font-title text-sm sm:text-lg font-black tracking-[.2em]">BOSS</div><div id="bossSub" class="text-[10px] sm:text-xs tracking-[.3em] text-amber-200 uppercase"></div></div>
+    <div class="bar boss"><i id="bossGhost" class="ghost"></i><i id="bossFill" class="bf"></i></div>
+  </div>
+
+  <div class="hidden md:block absolute bottom-3 left-4 text-[11px] tracking-wider text-slate-300/70 font-title">LEFT-CLICK ATTACK · RIGHT-CLICK BLOCK · L DODGE · S SLIDE · 1-5 WEAPONS · P PAUSE</div>
+</div>
+
+<div id="toasts"></div>
+<div id="banner"><div id="bnTitle"></div><div id="bnSub"></div></div>
+
+<!-- touch controls -->
+<div id="touch" class="hidden">
+  <div class="tpad left-3 bottom-4">
+    <button data-key="KeyA">◀</button><button data-key="KeyD">▶</button>
+  </div>
+  <div class="tpad right-3 bottom-4 grid grid-cols-3 gap-2">
+    <button data-key="KeyL">DGE</button><button data-key="KeyK">BLK</button><button data-key="KeyS">SLD</button>
+    <button data-key="KeyC">C</button><button data-key="KeyV">V</button><button data-key="KeyF">F</button>
+    <button data-key="Space" class="jmp">JUMP</button><button data-key="KeyJ" class="atk col-span-2">ATTACK</button>
+  </div>
+</div>
+
+<!-- ============ OVERLAYS ============ -->
+<!-- main menu -->
+<section id="ovMenu" class="ov on">
+  <div class="panel menu-panel">
+    <div class="text-[10px] sm:text-xs font-title tracking-[.6em] text-cyan-300 mb-1">COMBAT · PARKOUR · LEGEND</div>
+    <h1 class="title font-title font-black">SHADOW<br><span>BLADE</span></h1>
+    <p class="mt-3 text-slate-300 text-base sm:text-lg max-w-md mx-auto">Run, climb and slash through 24 perilous realms. Defeat a guardian every eight levels and forge your legend.</p>
+    <div class="flex flex-col gap-3 mt-6 items-center">
+      <button class="btn big" data-act="play"><span id="contTxt">START ADVENTURE</span></button>
+      <div class="grid grid-cols-2 gap-3 w-full max-w-md">
+        <button class="btn btn-ghost" data-act="levels">LEVEL SELECT</button>
+        <button class="btn btn-ghost" data-act="upgrades">ARMORY</button>
+        <button class="btn btn-ghost" data-act="controls">CONTROLS</button>
+        <button class="btn btn-ghost" data-act="newgame">NEW GAME</button>
+      </div>
+      <button id="soundBtn" class="text-xs tracking-[.3em] text-slate-400 hover:text-white font-title mt-1" data-act="sound">🔊 SOUND ON</button>
+    </div>
+    <div class="mt-4 flex justify-center gap-6 text-xs text-slate-400 font-title tracking-widest"><span>BEST SCORE <b id="bestTxt" class="text-amber-300">0</b></span><span>SHARDS <b id="shardMenu" class="text-amber-300">0</b></span></div>
+  </div>
+</section>
+
+<!-- level select -->
+<section id="ovLevels" class="ov">
+  <div class="panel wide">
+    <h2 class="h2">SELECT LEVEL</h2>
+    <div id="lvGrid" class="grid grid-cols-4 sm:grid-cols-6 gap-2 sm:gap-3 my-5"></div>
+    <button class="btn btn-ghost" data-act="back">◀ BACK</button>
+  </div>
+</section>
+
+<!-- pause -->
+<section id="ovPause" class="ov">
+  <div class="panel">
+    <h2 class="h2">PAUSED</h2>
+    <div class="flex flex-col gap-3 mt-5 items-center">
+      <button class="btn" data-act="resume">RESUME</button>
+      <button class="btn btn-ghost" data-act="upgrades">ARMORY</button>
+      <button class="btn btn-ghost" data-act="controls">CONTROLS</button>
+      <button class="btn btn-ghost" data-act="restart">RESTART LEVEL</button>
+      <button class="btn btn-ghost" data-act="menu">MAIN MENU</button>
+    </div>
+  </div>
+</section>
+
+<!-- game over -->
+<section id="ovOver" class="ov">
+  <div class="panel">
+    <h2 class="h2 red">YOU DIED</h2>
+    <p id="overWhy" class="text-slate-300 mt-2"></p>
+    <div class="flex flex-col gap-3 mt-6 items-center">
+      <button class="btn" data-act="respawn"><span id="overCp">RESPAWN</span></button>
+      <button class="btn btn-ghost" data-act="restart">RESTART LEVEL</button>
+      <button class="btn btn-ghost" data-act="menu">MAIN MENU</button>
+    </div>
+  </div>
+</section>
+
+<!-- level complete -->
+<section id="ovDone" class="ov">
+  <div class="panel">
+    <h2 id="dnTitle" class="h2 gold">LEVEL COMPLETE</h2>
+    <div id="dnSub" class="text-xs tracking-[.3em] text-slate-300 mt-1"></div>
+    <div id="dnStats" class="grid gap-2 my-5"></div>
+    <div id="dnUnlock" class="grid gap-2 mb-4"></div>
+    <div class="flex gap-3 justify-center flex-wrap">
+      <button class="btn btn-ghost" data-act="upgNext">UPGRADES</button>
+      <button id="btnNext" class="btn" data-act="next">NEXT LEVEL ▶</button>
+    </div>
+  </div>
+</section>
+
+<!-- armory -->
+<section id="ovUpg" class="ov">
+  <div class="panel wide">
+    <div class="flex justify-between items-center"><h2 class="h2">ARMORY</h2><div class="chip"><span class="text-amber-300">◆</span><b id="upShards" class="font-title">0</b></div></div>
+    <div class="grid md:grid-cols-2 gap-4 mt-4 text-left">
+      <div><div class="sub">UPGRADES</div><div id="upGrid" class="grid gap-2"></div></div>
+      <div><div class="sub">WEAPONS</div><div id="wpGrid" class="grid gap-2"></div></div>
+    </div>
+    <button class="btn mt-5" data-act="upgDone">DONE</button>
+  </div>
+</section>
+
+<!-- controls -->
+<section id="ovCtrl" class="ov">
+  <div class="panel wide">
+    <h2 class="h2">CONTROLS</h2>
+    <div class="grid sm:grid-cols-2 gap-x-8 gap-y-2 my-5 text-left text-sm sm:text-base">
+      <div class="krow"><span><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd></span>Run</div>
+      <div class="krow"><span><kbd>W</kbd> / <kbd>Space</kbd></span>Jump · press again to double jump</div>
+      <div class="krow"><span><kbd>S</kbd> + run</span>Slide under barriers</div>
+      <div class="krow"><span>hold toward wall + <kbd>W</kbd>/<kbd>S</kbd></span>Climb green walls</div>
+      <div class="krow"><span>wall + <kbd>Space</kbd></span>Wall jump</div>
+      <div class="krow"><span><kbd>Left Click</kbd> / <kbd>J</kbd></span>Attack · chain 3 hits for a finisher</div>
+      <div class="krow"><span>hold <kbd>Right Click</kbd> / <kbd>K</kbd></span>Block · click just before a hit to Parry</div>
+      <div class="krow"><span><kbd>L</kbd> / <kbd>Shift</kbd></span>Dodge roll (invincible)</div>
+      <div class="krow"><span><kbd>C</kbd></span>Whirlwind · 30 energy</div>
+      <div class="krow"><span><kbd>V</kbd></span>Crescent Wave · 25 energy</div>
+      <div class="krow"><span><kbd>F</kbd></span>Skyfall Nova · 80 energy</div>
+      <div class="krow"><span><kbd>1</kbd>–<kbd>5</kbd> / <kbd>Q</kbd><kbd>E</kbd></span>Switch weapon</div>
+      <div class="krow"><span><kbd>P</kbd> / <kbd>Esc</kbd></span>Pause</div>
+      <div class="krow"><span>Flags</span>Touch to set a checkpoint</div>
+    </div>
+    <button class="btn" data-act="ctrlDone">◀ BACK</button>
+  </div>
+</section>
+
+<!-- victory -->
+<section id="ovWin" class="ov">
+  <div class="panel">
+    <h2 class="h2 gold">LEGEND FORGED</h2>
+    <p class="text-slate-300 mt-3 max-w-sm mx-auto">All three guardians have fallen. The realms are safe — for now. Replay levels, max out your upgrades, and beat your best score.</p>
+    <button class="btn mt-6" data-act="menu">MAIN MENU</button>
+  </div>
+</section>
+
+<script src="js/core.js"></script>
+<script src="js/level.js"></script>
+<script src="js/rig.js"></script>
+<script src="js/entities.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
